@@ -110,7 +110,7 @@ public class FetchUploadProcessor {
             final HttpResponse res = req.send();
             res.close();
             if (200 != res.statusCode()) {
-                result.put(Keys.MSG, "Upload file to community OSS return status code is [" + res.statusCode() + "]");
+                result.put(Keys.MSG, "Upload file to image bed return status code is [" + res.statusCode() + "]");
                 return;
             }
             res.charset("UTF-8");
@@ -119,7 +119,7 @@ public class FetchUploadProcessor {
             final String key = succMap.keys().next();
             url = succMap.optString(key);
         } catch (final Exception e) {
-            final String msg = "Upload file to community OSS [url=" + originalURL + "] failed";
+            final String msg = "Upload file to image bed [url=" + originalURL + "] failed";
             LOGGER.log(Level.ERROR, msg, e);
             result.put(Keys.MSG, msg);
             return;

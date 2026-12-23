@@ -157,6 +157,11 @@ public class AdminConsole {
                 dataModel.put(Common.UPLOAD_TOKEN, upload.optString(Common.UPLOAD_TOKEN));
                 dataModel.put(Common.UPLOAD_URL, upload.optString(Common.UPLOAD_URL));
                 dataModel.put(Common.UPLOAD_MSG, upload.optString(Common.UPLOAD_MSG));
+            } else if ("ld246".equalsIgnoreCase(Solos.getImageBed())) {
+                dataModel.put(Common.UPLOAD_URL, "https://ld246.com/upload/client");
+                final String uploadErrMsg = Solos.getUploadMsg();
+                dataModel.put(Common.UPLOAD_MSG, StringUtils.isNotBlank(uploadErrMsg) ?
+                        uploadErrMsg : langPropsService.get("ld246UploadTokenErrLabel"));
             }
             dataModelService.fillFaviconURL(dataModel, preference);
             dataModelService.fillUsite(dataModel);

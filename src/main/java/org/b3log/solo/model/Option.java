@@ -289,6 +289,31 @@ public final class Option {
      */
     public static final String ID_C_USITE = "usite";
 
+    /**
+     * Key of image bed: "local" (default) or "ld246".
+     */
+    public static final String ID_C_IMAGE_BED = "imageBed";
+
+    /**
+     * Key of local image storage directory. Empty means ${user.home}/solo-uploads.
+     */
+    public static final String ID_C_LOCAL_IMAGE_PATH = "localImagePath";
+
+    /**
+     * Key of public URL prefix for local images. Empty means ${servePath}/uploads.
+     */
+    public static final String ID_C_LOCAL_IMAGE_URL_PREFIX = "localImageURLPrefix";
+
+    /**
+     * Key of local image max file size in MB. Empty means default 10 MB.
+     */
+    public static final String ID_C_LOCAL_IMAGE_MAX_SIZE = "localImageMaxSize";
+
+    /**
+     * Key of local image relative path rule. Empty means {yyyy}/{MM}/{dd}.
+     */
+    public static final String ID_C_LOCAL_IMAGE_PATH_RULE = "localImagePathRule";
+
     // Category constants
     /**
      * Category - Preference.
@@ -390,6 +415,21 @@ public final class Option {
          * Default blog subtitle.
          */
         public static final String DEFAULT_BLOG_SUBTITLE = "记录精彩的程序人生";
+
+        /**
+         * Default image bed: local server storage.
+         */
+        public static final String DEFAULT_IMAGE_BED = "local";
+
+        /**
+         * Default local image max file size in MB.
+         */
+        public static final String DEFAULT_LOCAL_IMAGE_MAX_SIZE = "10";
+
+        /**
+         * Default local image relative path rule.
+         */
+        public static final String DEFAULT_LOCAL_IMAGE_PATH_RULE = "{yyyy}/{MM}/{dd}";
 
         /**
          * Default skin directory name.

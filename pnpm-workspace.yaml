@@ -1,0 +1,2 @@
+minimumReleaseAgeExclude:
+  - webpack@5.114.2

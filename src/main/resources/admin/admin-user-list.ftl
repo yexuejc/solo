@@ -16,7 +16,6 @@
     <div id="userPagination" class="fn__margin12 fn__right"></div>
 </div>
 <div class="fn__clear"></div>
-<div class="form form__no-table">
 <div id="userUpdate" class="fn__none form form__no-table">
     <label for="userNameUpdate">${userName1Label}</label>
     <input id="userNameUpdate" type="text" readonly/>
@@ -24,10 +23,34 @@
     <input id="userAvatarUpdate" type="text" readonly/>
     <label for="userURLUpdate">${userURL1Label}</label>
     <input id="userURLUpdate" type="text"/>
-    <label for="userB3KeyUpdate">B3 Key</label>
-    <input id="userB3KeyUpdate" type="text"/>
-    <br><br>
-    <button onclick="admin.userList.update();" class="fn__right">${updateLabel}</button>
-    <div class="fn__clear"></div>
+    <div class="user-admin__actions">
+        <button onclick="admin.userList.update();">${updateLabel}</button>
+    </div>
+
+    <div class="user-admin__section">
+        <div class="user-admin__title">${userBindLD246TitleLabel}</div>
+        <div class="user-admin__status">
+            <span>${ld246BindStatusLabel}</span>
+            <span id="ld246BindStatus" class="user-admin__badge user-admin__badge--off">${ld246UnboundLabel}</span>
+            <span id="ld246BoundInfo" class="user-admin__bound-info"></span>
+        </div>
+        <p class="user-admin__hint">${ld246AuthBindHintLabel}</p>
+        <div class="user-admin__actions">
+            <button type="button" onclick="admin.userList.authBindLD246();">${ld246AuthBindLabel}</button>
+            <button id="ld246UnbindButton" class="btn--danger" onclick="admin.userList.unbindLD246();">${unbindLD246Label}</button>
+        </div>
+    </div>
+
+    <div class="user-admin__section">
+        <div class="user-admin__title">${userPasswordResetTitleLabel}</div>
+        <p class="user-admin__hint">${userPasswordResetHintLabel}</p>
+        <label for="userResetNewPassword">${userNewPasswordLabel}</label>
+        <input id="userResetNewPassword" type="password" autocomplete="new-password"/>
+        <label for="userResetNewPasswordConfirm">${userNewPasswordConfirmLabel}</label>
+        <input id="userResetNewPasswordConfirm" type="password" autocomplete="new-password"/>
+        <div class="user-admin__actions">
+            <button onclick="admin.userList.resetPassword();">${userPasswordResetButtonLabel}</button>
+        </div>
+    </div>
 </div>
 ${plugins}

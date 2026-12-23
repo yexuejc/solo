@@ -13,6 +13,7 @@ package org.b3log.solo.service;
 
 import jodd.http.HttpRequest;
 import jodd.http.HttpResponse;
+import org.apache.commons.lang3.RandomStringUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
@@ -33,6 +34,7 @@ import org.b3log.solo.model.Common;
 import org.b3log.solo.model.Option;
 import org.b3log.solo.model.UserExt;
 import org.b3log.solo.repository.UserRepository;
+import org.b3log.solo.util.Passwords;
 import org.b3log.solo.util.Solos;
 import org.json.JSONObject;
 
@@ -191,15 +193,25 @@ public class UserMgmtService {
             oldUser.put(UserExt.USER_AVATAR, userAvatar);
 
             final String userB3Key = requestJSONObject.optString(UserExt.USER_B3_KEY);
-            oldUser.put(UserExt.USER_B3_KEY, userB3Key);
+            if (StringUtils.isNotBlank(userB3Key)) {
+                oldUser.put(UserExt.USER_B3_KEY, userB3Key);
+            }
 
             final String userGitHubId = requestJSONObject.optString(UserExt.USER_GITHUB_ID);
             if (StringUtils.isNotBlank(userGitHubId)) {
                 oldUser.put(UserExt.USER_GITHUB_ID, userGitHubId);
             }
 
+            final String passwordHash = requestJSONObject.optString(UserExt.USER_PASSWORD_HASH);
+            if (StringUtils.isNotBlank(passwordHash)) {
+                oldUser.put(UserExt.USER_PASSWORD_HASH, passwordHash);
+            }
+
             userRepository.update(oldUserId, oldUser);
             transaction.commit();
+
+            // B3 Key 可能已变化，清掉上传令牌缓存，下一次渲染立即使用新的 B3 Key 重新获取
+            Solos.resetUploadTokenCache();
         } catch (final RepositoryException e) {
             if (transaction.isActive()) {
                 transaction.rollback();
@@ -207,6 +219,74 @@ public class UserMgmtService {
 
             LOGGER.log(Level.ERROR, "Updates a user failed", e);
             throw new ServiceException(e);
+        }
+    }
+
+    /**
+     * Unbinds the LianDi account from the specified user.
+     *
+     * @param userId the specified user id
+     * @throws ServiceException service exception
+     */
+    public void unbindLD246(final String userId) throws ServiceException {
+        final Transaction transaction = userRepository.beginTransaction();
+        try {
+            final JSONObject user = userRepository.get(userId);
+            if (null == user) {
+                throw new ServiceException(langPropsService.get("userNotFoundLabel"));
+            }
+
+            // 仅解除链滴账号绑定，保留已配置的 B3 Key
+            user.put(UserExt.USER_GITHUB_ID, "");
+            userRepository.update(userId, user);
+            transaction.commit();
+        } catch (final ServiceException e) {
+            if (transaction.isActive()) {
+                transaction.rollback();
+            }
+            throw e;
+        } catch (final Exception e) {
+            if (transaction.isActive()) {
+                transaction.rollback();
+            }
+            LOGGER.log(Level.ERROR, "Unbinds LianDi account failed [userId=" + userId + "]", e);
+            throw new ServiceException(langPropsService.get("updateFailLabel"));
+        }
+    }
+
+    /**
+     * Resets the local password of the specified user (administrator operation, no old password required).
+     *
+     * @param userId      the specified user id
+     * @param newPassword the specified new raw password
+     * @throws ServiceException service exception
+     */
+    public void resetUserPassword(final String userId, final String newPassword) throws ServiceException {
+        if (!Passwords.valid(newPassword)) {
+            throw new ServiceException(langPropsService.get("userPasswordInvalidLabel"));
+        }
+
+        final Transaction transaction = userRepository.beginTransaction();
+        try {
+            final JSONObject user = userRepository.get(userId);
+            if (null == user) {
+                throw new ServiceException(langPropsService.get("userNotFoundLabel"));
+            }
+
+            user.put(UserExt.USER_PASSWORD_HASH, Passwords.hash(newPassword));
+            userRepository.update(userId, user);
+            transaction.commit();
+        } catch (final ServiceException e) {
+            if (transaction.isActive()) {
+                transaction.rollback();
+            }
+            throw e;
+        } catch (final Exception e) {
+            if (transaction.isActive()) {
+                transaction.rollback();
+            }
+            LOGGER.log(Level.ERROR, "Resets user password failed [userId=" + userId + "]", e);
+            throw new ServiceException(langPropsService.get("userPasswordResetFailLabel"));
         }
     }
 
@@ -299,8 +379,13 @@ public class UserMgmtService {
             final String userGitHubId = requestJSONObject.optString(UserExt.USER_GITHUB_ID);
             user.put(UserExt.USER_GITHUB_ID, userGitHubId);
 
-            final String userB3Key = requestJSONObject.optString(UserExt.USER_B3_KEY);
+            String userB3Key = requestJSONObject.optString(UserExt.USER_B3_KEY);
+            if (StringUtils.isBlank(userB3Key)) {
+                userB3Key = "local:" + RandomStringUtils.randomAlphanumeric(32);
+            }
             user.put(UserExt.USER_B3_KEY, userB3Key);
+
+            user.put(UserExt.USER_PASSWORD_HASH, StringUtils.defaultString(requestJSONObject.optString(UserExt.USER_PASSWORD_HASH)));
 
             userRepository.add(user);
             transaction.commit();

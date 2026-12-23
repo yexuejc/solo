@@ -1,0 +1,12 @@
+# Files that should not be sent to the Docker build context
+.git
+.gitignore
+.gitattributes
+.github
+.idea
+*.iml
+target
+node_modules
+solo_h2_test
+solo_h2
+*.log

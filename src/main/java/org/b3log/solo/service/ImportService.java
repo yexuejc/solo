@@ -26,6 +26,7 @@ import org.b3log.latke.util.Strings;
 import org.b3log.solo.model.Article;
 import org.b3log.solo.util.Skins;
 import org.json.JSONObject;
+import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
@@ -167,7 +168,7 @@ public class ImportService {
         }
 
         final JSONObject ret = new JSONObject();
-        final Yaml yaml = new Yaml(new SafeConstructor());
+        final Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
         Map elems;
 
         try {

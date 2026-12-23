@@ -1,0 +1,56 @@
+# Solo + MySQL 一键运行（在项目根目录执行：docker compose up -d --build）
+# 生产环境请修改 MySQL 密码，并把 --server_scheme / --server_host 改成实际域名（影响上传地址与图床访问 URL 前缀）
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: solo-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: solo_root_pwd_change_me
+      MYSQL_DATABASE: solo
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+    volumes:
+      - solo_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  solo:
+    build: .
+    container_name: solo
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    ports:
+      - "8080:8080"
+    environment:
+      RUNTIME_DB: MYSQL
+      JDBC_USERNAME: root
+      JDBC_PASSWORD: solo_root_pwd_change_me
+      JDBC_DRIVER: com.mysql.cj.jdbc.Driver
+      JDBC_URL: jdbc:mysql://mysql:3306/solo?useUnicode=yes&characterEncoding=UTF-8&useSSL=false&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true
+      JDBC_MIN_CONNS: "5"
+      JDBC_MAX_CONNS: "10"
+      JDBC_TABLE_PREFIX: b3_solo
+      TZ: Asia/Shanghai
+    volumes:
+      # 本地图床默认目录：容器内 /root/solo-uploads（留空存储目录时的默认值）
+      - solo_uploads:/root/solo-uploads
+      # 若改用 H2 数据库，挂载 /root/solo_h2 即可保留数据
+      - solo_h2:/root/solo_h2
+    command:
+      - --listen_port=8080
+      - --server_scheme=http
+      - --server_host=localhost
+      - --server_port=
+
+volumes:
+  solo_mysql:
+  solo_uploads:
+  solo_h2:

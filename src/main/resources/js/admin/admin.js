@@ -30,7 +30,7 @@ var Admin = function () {
   this.register = {}
   // 工具栏下的工具
   this.tools = [
-    '#page-list', '#theme-list', '#link-list', '#preference',
+    '#page-list', '#theme-list', '#link-list', '#preference', '#image-bed',
     '#user-list', '#plugin-list', '#others', '#category-list', "#staticsite"]
 }
 
@@ -56,6 +56,17 @@ $.extend(Admin.prototype, {
   clearTip: function () {
     $('#tipMsg').text('')
     $('#loadMsg').text('')
+  },
+  /**
+   * @description 显示上传服务提示（如链滴 B3 Key 不一致等错误），错误信息使用红色样式
+   */
+  showUploadTip: function () {
+    var msg = Label.uploadMsg
+    if (!msg) {
+      $('#tipMsg').text('')
+      return
+    }
+    $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(msg))
   },
   /**
    * @description 根据当前页数设置 hash

@@ -33,6 +33,11 @@
                 <a href="#tools/others/log">${viewLogLabel}</a>
             </div>
         </li>
+        <li>
+            <div id="tabOthers_account">
+                <a href="#tools/others/account">${accountSecurityLabel}</a>
+            </div>
+        </li>
     </ul>
 </div>
 <div id="tabOthersPanel" class="sub-tabs-main">
@@ -54,6 +59,21 @@
     </div>
     <div id="tabOthersPanel_log" class="fn__none form">
         <textarea rows="32" readonly></textarea>
+    </div>
+    <div id="tabOthersPanel_account" class="fn__none form">
+        <label>${oldPasswordLabel}
+            <input id="oldPassword" type="password" autocomplete="current-password"/>
+        </label>
+        <label>${newPasswordLabel}
+            <input id="newPassword" type="password" autocomplete="new-password"/>
+        </label>
+        <label>${confirmPasswordLabel}
+            <input id="newPasswordConfirm" type="password" autocomplete="new-password"/>
+        </label>
+        <button onclick="admin.others.changePassword()">${changePasswordLabel}</button>
+        <hr style="margin: 16px 0;"/>
+        <p>${bindLD246HintLabel}</p>
+        <a class="btn" href="${servePath}/login/redirect?bind=1&referer=${servePath}/admin-others.do">${bindLD246Label}</a>
     </div>
 </div>
 ${plugins}

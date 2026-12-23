@@ -16,7 +16,7 @@
     <artifactId>solo</artifactId>
     <packaging>jar</packaging>
     <name>Solo</name>
-    <version>4.4.0</version>
+    <version>4.5.0</version>
     <description>
         一款小而美的博客系统，专为程序员设计。
     </description>
@@ -81,7 +81,8 @@
         <emoji-java.version>5.1.1</emoji-java.version>
         <jodd.version>6.3.0</jodd.version>
         <owasp.version>1.2.3</owasp.version>
-        <snakeyaml.version>1.33</snakeyaml.version>
+        <snakeyaml.version>2.5</snakeyaml.version>
+        <guava.version>33.7.2-jre</guava.version>
         <user-agent-utils.version>1.21</user-agent-utils.version>
 
         <license-maven-plugin.version>3.0</license-maven-plugin.version>
@@ -93,6 +94,16 @@
         <maven.compiler.source>17</maven.compiler.source>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>com.google.guava</groupId>
+                <artifactId>guava</artifactId>
+                <version>${guava.version}</version>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>

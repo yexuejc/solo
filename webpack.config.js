@@ -64,6 +64,7 @@ module.exports = (env, argv) => {
         './src/main/resources/js/admin/others.js',
         './src/main/resources/js/admin/linkList.js',
         './src/main/resources/js/admin/preference.js',
+        './src/main/resources/js/admin/imageBed.js',
         './src/main/resources/js/admin/staticsite.js',
         './src/main/resources/js/admin/themeList.js',
         './src/main/resources/js/admin/pluginList.js',
@@ -121,6 +122,7 @@ module.exports = (env, argv) => {
               loader: 'css-loader', // translates CSS into CommonJS
               options: {
                 url: false,
+                esModule: false,
               },
             },
             {

@@ -49,6 +49,11 @@ public final class UserExt {
     public static final String USER_GITHUB_ID = "userGitHubId";
 
     /**
+     * Key of local password hash (PBKDF2), optional for OAuth-only users.
+     */
+    public static final String USER_PASSWORD_HASH = "userPasswordHash";
+
+    /**
      * Checks whether the specified name is invalid.
      * <p>
      * A valid user name:

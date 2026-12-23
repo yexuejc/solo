@@ -189,8 +189,7 @@ blockquote {
   display: flex;
 }
 .fn__flex-center {
-  -ms-grid-row-align: center;
-      align-self: center;
+  align-self: center;
 }
 .fn__flex-inline {
   display: inline-flex;
@@ -318,14 +317,6 @@ blockquote {
  * @author <a href="http://vanessa.b3log.org">Liyuan Li</a>
  * @version 0.1.0.0, Jan 25, 2019
  */
-@-webkit-keyframes tooltip-appear {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 @keyframes tooltip-appear {
   from {
     opacity: 0;
@@ -383,14 +374,10 @@ blockquote {
 .vditor-tooltipped:focus:not(.vditor-menu--disabled)::after {
   display: inline-block;
   text-decoration: none;
-  -webkit-animation-name: tooltip-appear;
-          animation-name: tooltip-appear;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-fill-mode: forwards;
-          animation-fill-mode: forwards;
-  -webkit-animation-timing-function: ease-in;
-          animation-timing-function: ease-in;
+  animation-name: tooltip-appear;
+  animation-duration: 0.15s;
+  animation-fill-mode: forwards;
+  animation-timing-function: ease-in;
 }
 .vditor-tooltipped__s::after,
 .vditor-tooltipped__se::after,
@@ -482,16 +469,6 @@ blockquote {
  * @author <a href="http://vanessa.b3log.org">Liyuan Li</a>
  * @version 1.0.0.0, Jan 22, 2020
  */
-@-webkit-keyframes scale-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 @keyframes scale-in {
   0% {
     opacity: 0;
@@ -513,22 +490,17 @@ blockquote {
   display: none;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   max-width: 320px;
   min-width: 80px;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-name: scale-in;
-          animation-name: scale-in;
-  -webkit-animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
-          animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
+  animation-duration: 0.15s;
+  animation-name: scale-in;
+  animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
   color: var(--toolbar-icon-color);
 }
 .vditor-panel--none {
   padding: 0;
-  -webkit-animation: none;
-          animation: none;
+  animation: none;
   min-width: auto;
   max-width: none;
   white-space: nowrap;
@@ -667,7 +639,6 @@ blockquote {
   line-height: 1;
 }
 .vditor-toolbar--pin {
-  position: -webkit-sticky;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -812,15 +783,6 @@ blockquote {
     color: var(--toolbar-icon-hover-color);
   }
 }
-@-webkit-keyframes slideInDown {
-  from {
-    transform: translate3d(0, -100%, 0);
-    visibility: visible;
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
 @keyframes slideInDown {
   from {
     transform: translate3d(0, -100%, 0);
@@ -922,7 +884,6 @@ blockquote {
   font-size: 12px;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   float: right;
   margin: 8px 3px 0 0;
@@ -936,7 +897,6 @@ blockquote {
   cursor: row-resize;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   position: absolute;
   width: 100%;
@@ -982,17 +942,14 @@ blockquote {
   position: absolute;
   font-size: 12px;
   top: 10px;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-fill-mode: both;
-          animation-fill-mode: both;
+  animation-duration: 0.15s;
+  animation-fill-mode: both;
   left: 50%;
   z-index: 5;
 }
 .vditor-tip--show {
   display: block;
-  -webkit-animation-name: slideInDown;
-          animation-name: slideInDown;
+  animation-name: slideInDown;
 }
 .vditor-tip__content {
   text-align: left;
@@ -1052,7 +1009,6 @@ blockquote {
   margin-left: 24px;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   color: var(--toolbar-icon-color);
 }
@@ -1509,7 +1465,6 @@ blockquote {
   /* works for line-numbers below 1000 lines */
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   counter-reset: linenumber;
 }
@@ -1641,7 +1596,6 @@ blockquote {
   margin-bottom: 16px;
   -webkit-user-select: text;
      -moz-user-select: text;
-      -ms-user-select: text;
           user-select: text;
   color: #4285f4;
 }
@@ -2294,9 +2248,6 @@ blockquote {
 .vditor-sv::-moz-placeholder {
   color: var(--second-color);
 }
-.vditor-sv:-ms-input-placeholder {
-  color: var(--second-color);
-}
 .vditor-sv::placeholder {
   color: var(--second-color);
 }
@@ -2333,7 +2284,6 @@ button,
   cursor: pointer;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   background-image: none;
   border: 1px solid #1fb5ad;
@@ -2481,6 +2431,13 @@ a[class*=" icon-"]:hover {
   line-height: 40px;
   display: inline-block;
   padding: 0 10px;
+}
+/* 上传服务错误提示（如链滴 B3 Key 不一致）使用红字 */
+.upload-tip-error {
+  color: #d93025;
+}
+.vditor-tip__content {
+  color: #d93025 !important;
 }
 .footer {
   bottom: 12px;
@@ -2821,8 +2778,7 @@ button#submitArticle:hover {
 /* start about */
 .about-logo {
   margin: 0 40px 0 20px;
-  -ms-grid-row-align: center;
-      align-self: center;
+  align-self: center;
 }
 .about-margin {
   font-size: 18px;
@@ -3198,5 +3154,254 @@ button#submitArticle:hover {
     position: fixed;
     top: 0;
     z-index: 78;
+  }
+}
+/* 次级按钮 */
+.btn--secondary,
+.btn--primary {
+  padding: 6px 12px;
+  margin-bottom: 0;
+  font-size: 14px;
+  line-height: 18px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.btn--secondary {
+  color: #1fb5ad;
+  background-color: #fff;
+  border: 1px solid #1fb5ad;
+}
+.btn--secondary:hover {
+  color: #1ca59e;
+  background-color: #f2fbfa;
+  border-color: #1ca59e;
+}
+.btn--danger {
+  color: #e05b4b;
+  background-color: #fff;
+  border: 1px solid #e05b4b;
+}
+.btn--danger:hover {
+  color: #fff;
+  background-color: #e05b4b;
+  border-color: #e05b4b;
+}
+button[disabled],
+button[disabled]:hover {
+  cursor: not-allowed;
+  opacity: 0.5;
+  color: #1fb5ad;
+  background-color: #fff;
+  border-color: #1fb5ad;
+}
+/* 图床设置（卡片模式） */
+.image-bed {
+  max-width: 1120px;
+}
+.image-bed__tip {
+  margin: 4px 0 16px;
+  padding: 10px 12px;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.6;
+  background-color: #f6fbfb;
+  border: 1px solid #d5efed;
+  border-left: 3px solid #1fb5ad;
+  border-radius: 4px;
+}
+.image-bed__cards {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 16px;
+}
+.image-bed__loading {
+  width: 100%;
+  padding: 40px 0;
+  color: #9ca3af;
+  text-align: center;
+  border: 1px dashed #e2e8f0;
+  border-radius: 8px;
+}
+.image-bed-card {
+  display: flex;
+  flex: 1 1 420px;
+  flex-direction: column;
+  min-width: 300px;
+  max-width: 540px;
+  padding: 18px;
+  box-sizing: border-box;
+  background-color: #fff;
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.image-bed-card--active {
+  border-color: #1fb5ad;
+  box-shadow: 0 0 0 1px #1fb5ad, 0 4px 12px rgba(31, 181, 173, 0.12);
+}
+.image-bed-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.image-bed-card__name {
+  color: #1f2937;
+  font-size: 16px;
+  font-weight: 600;
+}
+.image-bed-card__badge {
+  padding: 2px 9px;
+  color: #fff;
+  font-size: 12px;
+  line-height: 18px;
+  background-color: #1fb5ad;
+  border-radius: 10px;
+}
+.image-bed-card__desc {
+  margin-bottom: 14px;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.image-bed-card__link-row {
+  margin: -4px 0 14px;
+}
+.image-bed-card__link {
+  color: #1fb5ad;
+  font-size: 13px;
+  text-decoration: none;
+}
+.image-bed-card__link:hover {
+  text-decoration: underline;
+}
+.image-bed-card__fields {
+  flex: 1;
+}
+.image-bed-field {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+}
+.image-bed-field__label {
+  margin-bottom: 4px;
+  color: #374151;
+  font-size: 13px;
+  font-weight: 600;
+}
+.image-bed-field__input {
+  width: 100%;
+  height: 34px;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  color: #1f2937;
+  font-size: 13px;
+  background-color: #fff;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.image-bed-field__input:focus {
+  border-color: #1fb5ad;
+  box-shadow: 0 0 0 2px rgba(31, 181, 173, 0.15);
+}
+.image-bed-field__hint {
+  margin-top: 4px;
+  color: #9ca3af;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.image-bed-card__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid #eef1f5;
+}
+.image-bed-card__foot button {
+  margin: 0;
+}
+/* 用户管理：链滴绑定与密码重置 */
+.form > .user-admin__section,
+.user-admin__section {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  background-color: #fafbfc;
+  border: 1px solid #e8ecf1;
+  border-radius: 6px;
+}
+.user-admin__section label {
+  margin-top: 4px;
+  margin-bottom: 0;
+}
+.user-admin__section input {
+  margin-bottom: 0;
+}
+.user-admin__title {
+  margin-bottom: 6px;
+  color: #1f2937;
+  font-size: 14px;
+  font-weight: 600;
+}
+.user-admin__hint {
+  margin: 0 0 8px;
+  color: #8a94a6;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.user-admin__status {
+  display: flex;
+  align-items: center;
+  margin-bottom: 4px;
+  color: #4b5563;
+  font-size: 13px;
+}
+.user-admin__badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  font-size: 12px;
+  line-height: 18px;
+  border-radius: 10px;
+}
+.user-admin__badge--on {
+  color: #1b8f88;
+  background-color: #e3f6f4;
+}
+.user-admin__badge--off {
+  color: #8a94a6;
+  background-color: #eef1f5;
+}
+.user-admin__bound-info {
+  margin-left: 8px;
+  color: #6b7280;
+  font-size: 12px;
+  word-break: break-all;
+}
+.user-admin__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+.user-admin__actions button {
+  margin: 0;
+}
+#userUpdate > label {
+  margin-top: 4px;
+  margin-bottom: 2px;
+}
+#userUpdate .user-admin__actions {
+  margin-top: 10px;
+}
+@media (max-width: 768px) {
+  .image-bed-card {
+    flex: 1 1 100%;
+    min-width: 0;
+    max-width: none;
   }
 }

@@ -12,6 +12,7 @@
 package org.b3log.solo.processor.console;
 
 import org.apache.commons.lang3.StringEscapeUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -24,6 +25,7 @@ import org.b3log.latke.ioc.Singleton;
 import org.b3log.latke.model.User;
 import org.b3log.latke.service.LangPropsService;
 import org.b3log.latke.service.ServiceException;
+import org.b3log.solo.model.UserExt;
 import org.b3log.solo.service.UserMgmtService;
 import org.b3log.solo.service.UserQueryService;
 import org.b3log.solo.util.Solos;
@@ -101,7 +103,27 @@ public class UserConsole {
 
         try {
             final JSONObject requestJSONObject = context.requestJSON();
+
+            // 保存前自动向链滴校验 B3 Key，避免保存了不一致的 B3 Key 后才发现图床上传失败
+            final JSONObject oldUser = userQueryService.getUser(requestJSONObject.optString(Keys.OBJECT_ID));
+            final String newB3Key = requestJSONObject.optString(UserExt.USER_B3_KEY);
+            if (null != oldUser && StringUtils.isNotBlank(newB3Key)
+                    && !StringUtils.equals(newB3Key, oldUser.optString(UserExt.USER_B3_KEY))) {
+                final String b3KeyErrMsg = Solos.checkLd246B3Key(requestJSONObject.optString(User.USER_NAME), newB3Key);
+                if (StringUtils.isNotBlank(b3KeyErrMsg)) {
+                    ret.put(Keys.CODE, StatusCodes.ERR);
+                    ret.put(Keys.MSG, b3KeyErrMsg);
+                    renderer.setJSONObject(ret);
+                    return;
+                }
+            }
+
+            // 修改当前登录用户（尤其是 B3 Key）会使旧 Cookie 失效，需要在更新前识别并刷新会话
+            final String currentUserId = currentUserId(context);
             userMgmtService.updateUser(requestJSONObject);
+            if (StringUtils.equals(currentUserId, requestJSONObject.optString(Keys.OBJECT_ID))) {
+                refreshSession(currentUserId, context);
+            }
 
             ret.put(Keys.CODE, StatusCodes.SUCC);
             ret.put(Keys.MSG, langPropsService.get("updateSuccLabel"));
@@ -190,6 +212,7 @@ public class UserConsole {
                 String userName = user.optString(User.USER_NAME);
                 userName = StringEscapeUtils.escapeXml(userName);
                 user.put(User.USER_NAME, userName);
+                sanitizeUser(user);
             }
         } catch (final ServiceException e) {
             LOGGER.log(Level.ERROR, e.getMessage(), e);
@@ -230,8 +253,99 @@ public class UserConsole {
             return;
         }
 
+        final JSONObject user = result.optJSONObject(User.USER);
+        if (null != user) {
+            sanitizeUser(user);
+        }
+
         renderer.setJSONObject(result);
         result.put(Keys.CODE, StatusCodes.SUCC);
+    }
+
+    /**
+     * Unbinds the LianDi account from the specified user.
+     *
+     * @param context the specified context
+     */
+    public void unbindLD246(final RequestContext context) {
+        final JsonRenderer renderer = new JsonRenderer();
+        context.setRenderer(renderer);
+        final JSONObject ret = new JSONObject();
+        renderer.setJSONObject(ret);
+
+        try {
+            final String userId = context.pathVar("id");
+            final String currentUserId = currentUserId(context);
+            userMgmtService.unbindLD246(userId);
+            if (StringUtils.equals(currentUserId, userId)) {
+                refreshSession(userId, context);
+            }
+
+            ret.put(Keys.CODE, StatusCodes.SUCC);
+            ret.put(Keys.MSG, langPropsService.get("unbindLD246SuccLabel"));
+        } catch (final ServiceException e) {
+            ret.put(Keys.CODE, StatusCodes.ERR);
+            ret.put(Keys.MSG, e.getMessage());
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Unbinds LianDi account failed", e);
+            ret.put(Keys.CODE, StatusCodes.ERR);
+            ret.put(Keys.MSG, langPropsService.get("updateFailLabel"));
+        }
+    }
+
+    /**
+     * Resets the local password of the specified user (administrator operation).
+     * <p>
+     * Request json: {@code {"newPassword": ""}}
+     * </p>
+     *
+     * @param context the specified context
+     */
+    public void resetUserPassword(final RequestContext context) {
+        final JsonRenderer renderer = new JsonRenderer();
+        context.setRenderer(renderer);
+        final JSONObject ret = new JSONObject();
+        renderer.setJSONObject(ret);
+
+        try {
+            final String userId = context.pathVar("id");
+            final JSONObject requestJSON = context.requestJSON();
+            final String newPassword = requestJSON.optString("newPassword", "");
+
+            userMgmtService.resetUserPassword(userId, newPassword);
+
+            ret.put(Keys.CODE, StatusCodes.SUCC);
+            ret.put(Keys.MSG, langPropsService.get("userPasswordResetSuccLabel"));
+        } catch (final ServiceException e) {
+            ret.put(Keys.CODE, StatusCodes.ERR);
+            ret.put(Keys.MSG, e.getMessage());
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Resets user password failed", e);
+            ret.put(Keys.CODE, StatusCodes.ERR);
+            ret.put(Keys.MSG, langPropsService.get("userPasswordResetFailLabel"));
+        }
+    }
+
+    private void sanitizeUser(final JSONObject user) {
+        final String passwordHash = user.optString(UserExt.USER_PASSWORD_HASH);
+        user.put("hasPassword", StringUtils.isNotBlank(passwordHash));
+        user.remove(UserExt.USER_PASSWORD_HASH);
+    }
+
+    private String currentUserId(final RequestContext context) {
+        final JSONObject currentUser = Solos.getCurrentUser(context);
+        return null == currentUser ? null : currentUser.optString(Keys.OBJECT_ID);
+    }
+
+    private void refreshSession(final String userId, final RequestContext context) {
+        final JSONObject result = userQueryService.getUser(userId);
+        if (null == result) {
+            return;
+        }
+        final JSONObject updatedUser = result.optJSONObject(User.USER);
+        if (null != updatedUser) {
+            Solos.login(updatedUser, context.getResponse());
+        }
     }
 
     /**

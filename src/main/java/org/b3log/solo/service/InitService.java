@@ -11,6 +11,8 @@
  */
 package org.b3log.solo.service;
 
+import org.apache.commons.lang3.RandomStringUtils;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.time.DateFormatUtils;
 import org.apache.commons.lang3.time.DateUtils;
 import org.apache.logging.log4j.Level;
@@ -40,6 +42,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
 import java.text.ParseException;
 import java.util.List;
 
@@ -167,6 +171,7 @@ public class InitService {
             final boolean userTableExist = JdbcRepositories.existTable(tablePrefix + User.USER);
             final boolean optionTableExist = JdbcRepositories.existTable(tablePrefix + Option.OPTION);
             if (userTableExist && optionTableExist) {
+                ensureUserPasswordHashColumn(chk, tablePrefix + User.USER);
                 return;
             }
         } catch (final Exception e) {
@@ -187,6 +192,26 @@ public class InitService {
         for (final CreateTableResult createTableResult : createTableResults) {
             LOGGER.log(Level.DEBUG, "Creates table result [tableName={}, isSuccess={}]",
                     createTableResult.getName(), createTableResult.isSuccess());
+        }
+    }
+
+    /**
+     * Ensures the user table has the userPasswordHash column (idempotent, for existing databases).
+     *
+     * @param conn      the specified connection
+     * @param tableName the specified user table name
+     */
+    private void ensureUserPasswordHashColumn(final Connection conn, final String tableName) {
+        try (final PreparedStatement ps = conn.prepareStatement("SELECT userPasswordHash FROM `" + tableName + "` WHERE 1=0")) {
+            ps.executeQuery().close();
+        } catch (final Exception e) {
+            try (final Statement stmt = conn.createStatement()) {
+                stmt.executeUpdate("ALTER TABLE `" + tableName + "` ADD COLUMN userPasswordHash VARCHAR(256) DEFAULT ''");
+                stmt.executeUpdate("UPDATE `" + tableName + "` SET userPasswordHash = '' WHERE userPasswordHash IS NULL");
+                LOGGER.log(Level.INFO, "Added column userPasswordHash to table [" + tableName + "]");
+            } catch (final Exception ex) {
+                LOGGER.log(Level.WARN, "Adds column userPasswordHash failed [table=" + tableName + "]", ex);
+            }
         }
     }
 
@@ -374,8 +399,13 @@ public class InitService {
         admin.put(User.USER_URL, Latkes.getServePath());
         admin.put(User.USER_ROLE, Role.ADMIN_ROLE);
         admin.put(UserExt.USER_AVATAR, requestJSONObject.optString(UserExt.USER_AVATAR));
-        admin.put(UserExt.USER_B3_KEY, requestJSONObject.optString(UserExt.USER_B3_KEY));
+        String userB3Key = requestJSONObject.optString(UserExt.USER_B3_KEY);
+        if (StringUtils.isBlank(userB3Key)) {
+            userB3Key = "local:" + RandomStringUtils.randomAlphanumeric(32);
+        }
+        admin.put(UserExt.USER_B3_KEY, userB3Key);
         admin.put(UserExt.USER_GITHUB_ID, requestJSONObject.optString(UserExt.USER_GITHUB_ID));
+        admin.put(UserExt.USER_PASSWORD_HASH, StringUtils.defaultString(requestJSONObject.optString(UserExt.USER_PASSWORD_HASH)));
         userRepository.add(admin);
 
         LOGGER.debug("Initialized admin");
@@ -651,6 +681,36 @@ public class InitService {
         mobileSkinDirNameOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_SKIN);
         mobileSkinDirNameOpt.put(Option.OPTION_VALUE, DefaultPreference.DEFAULT_MOBILE_SKIN_DIR_NAME);
         optionRepository.add(mobileSkinDirNameOpt);
+
+        final JSONObject imageBedOpt = new JSONObject();
+        imageBedOpt.put(Keys.OBJECT_ID, Option.ID_C_IMAGE_BED);
+        imageBedOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        imageBedOpt.put(Option.OPTION_VALUE, DefaultPreference.DEFAULT_IMAGE_BED);
+        optionRepository.add(imageBedOpt);
+
+        final JSONObject localImagePathOpt = new JSONObject();
+        localImagePathOpt.put(Keys.OBJECT_ID, Option.ID_C_LOCAL_IMAGE_PATH);
+        localImagePathOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        localImagePathOpt.put(Option.OPTION_VALUE, "");
+        optionRepository.add(localImagePathOpt);
+
+        final JSONObject localImageURLPrefixOpt = new JSONObject();
+        localImageURLPrefixOpt.put(Keys.OBJECT_ID, Option.ID_C_LOCAL_IMAGE_URL_PREFIX);
+        localImageURLPrefixOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        localImageURLPrefixOpt.put(Option.OPTION_VALUE, "");
+        optionRepository.add(localImageURLPrefixOpt);
+
+        final JSONObject localImageMaxSizeOpt = new JSONObject();
+        localImageMaxSizeOpt.put(Keys.OBJECT_ID, Option.ID_C_LOCAL_IMAGE_MAX_SIZE);
+        localImageMaxSizeOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        localImageMaxSizeOpt.put(Option.OPTION_VALUE, Option.DefaultPreference.DEFAULT_LOCAL_IMAGE_MAX_SIZE);
+        optionRepository.add(localImageMaxSizeOpt);
+
+        final JSONObject localImagePathRuleOpt = new JSONObject();
+        localImagePathRuleOpt.put(Keys.OBJECT_ID, Option.ID_C_LOCAL_IMAGE_PATH_RULE);
+        localImagePathRuleOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        localImagePathRuleOpt.put(Option.OPTION_VALUE, Option.DefaultPreference.DEFAULT_LOCAL_IMAGE_PATH_RULE);
+        optionRepository.add(localImagePathRuleOpt);
 
         LOGGER.debug("Initialized preference");
     }

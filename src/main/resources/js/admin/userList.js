@@ -52,7 +52,7 @@ admin.userList = {
 
     $('#userUpdate').dialog({
       width: 700,
-      height: 450,
+      height: Math.min(850, Math.max(360, $(window).height() - 130)),
       'modal': true,
       'hideFooter': true,
     })
@@ -88,7 +88,7 @@ admin.userList = {
           $('#loadMsg').text('')
           return
         }
-        $('#tipMsg').text(Label.uploadMsg)
+        admin.showUploadTip()
 
         for (var i = 0; i < users.length; i++) {
           userData[i] = {}
@@ -144,15 +144,113 @@ admin.userList = {
           return
         }
 
-        $('#userURLUpdate').val(result.user.userURL)
-        $('#userAvatarUpdate').val(result.user.userAvatar)
-        $('#userB3KeyUpdate').val(result.user.userB3Key)
-        $('#userNameUpdate').val(result.user.userName).data('userInfo', {
+        var user = result.user
+        var ld246Id = user.userGitHubId || ''
+        var bound = ld246Id !== ''
+
+        $('#userURLUpdate').val(user.userURL)
+        $('#userAvatarUpdate').val(user.userAvatar)
+        $('#userNameUpdate').val(user.userName).data('userInfo', {
           'oId': id,
           'userRole': userRole,
         })
 
+        var $status = $('#ld246BindStatus')
+        if (bound) {
+          $status.text(Label.ld246BoundLabel).
+            removeClass('user-admin__badge--off').
+            addClass('user-admin__badge--on')
+          $('#ld246BoundInfo').text((user.userName || '') + ' / ' + ld246Id)
+          $('#ld246UnbindButton').prop('disabled', false)
+        } else {
+          $status.text(Label.ld246UnboundLabel).
+            removeClass('user-admin__badge--on').
+            addClass('user-admin__badge--off')
+          $('#ld246BoundInfo').text('')
+          $('#ld246UnbindButton').prop('disabled', true)
+        }
+        $('#userResetNewPassword').val('')
+        $('#userResetNewPasswordConfirm').val('')
+
         $('#loadMsg').text('')
+      },
+    })
+  },
+  /*
+   * 通过链滴 OAuth 授权绑定链滴账号（授权成功后自动写入链滴用户 ID 并同步头像）
+   */
+  authBindLD246: function () {
+    var referer = Label.servePath + '/admin-index.do#tools/user-list'
+    window.location.href = Label.servePath + '/login/redirect?bind=1&referer=' + encodeURIComponent(referer)
+  },
+  /*
+   * 解除链滴账号绑定
+   */
+  unbindLD246: function () {
+    if (!confirm(Label.unbindLD246ConfirmLabel)) {
+      return
+    }
+    var userInfo = $('#userNameUpdate').data('userInfo')
+    $('#loadMsg').text(Label.loadingLabel)
+    $('#tipMsg').text('')
+    $.ajax({
+      url: Label.servePath + '/console/user/' + userInfo.oId + '/ld246',
+      type: 'DELETE',
+      cache: false,
+      success: function (result) {
+        $('#loadMsg').text('')
+        $('#tipMsg').text(result.msg)
+        if (0 !== result.code) {
+          return
+        }
+        admin.userList.get(userInfo.oId, userInfo.userRole)
+        admin.userList.getList(admin.userList.pageInfo.currentPage)
+      },
+      error: function () {
+        $('#loadMsg').text('')
+        $('#tipMsg').text(Label.getFailLabel)
+      },
+    })
+  },
+  /*
+   * 重置用户密码（管理员操作）
+   */
+  resetPassword: function () {
+    var userInfo = $('#userNameUpdate').data('userInfo')
+    var newPassword = $('#userResetNewPassword').val()
+    var confirmPassword = $('#userResetNewPasswordConfirm').val()
+    if (newPassword.length < 6 || newPassword.length > 128) {
+      $('#tipMsg').text(Label.userPasswordInvalidLabel)
+      $('#userResetNewPassword').focus()
+      return
+    }
+    if (newPassword !== confirmPassword) {
+      $('#tipMsg').text(Label.userPasswordMismatchLabel)
+      $('#userResetNewPasswordConfirm').focus()
+      return
+    }
+
+    $('#loadMsg').text(Label.loadingLabel)
+    $('#tipMsg').text('')
+    $.ajax({
+      url: Label.servePath + '/console/user/password/' + userInfo.oId,
+      type: 'PUT',
+      cache: false,
+      data: JSON.stringify({
+        'newPassword': newPassword,
+      }),
+      success: function (result) {
+        $('#loadMsg').text('')
+        $('#tipMsg').text(result.msg)
+        if (0 !== result.code) {
+          return
+        }
+        $('#userResetNewPassword').val('')
+        $('#userResetNewPasswordConfirm').val('')
+      },
+      error: function () {
+        $('#loadMsg').text('')
+        $('#tipMsg').text(Label.getFailLabel)
       },
     })
   },
@@ -171,7 +269,6 @@ admin.userList = {
         'userURL': $('#userURLUpdate').val(),
         'userRole': userInfo.userRole,
         'userAvatar': $('#userAvatarUpdate').val(),
-        'userB3Key': $('#userB3KeyUpdate').val(),
       }
 
       $.ajax({
@@ -180,16 +277,15 @@ admin.userList = {
         cache: false,
         data: JSON.stringify(requestJSONObject),
         success: function (result, textStatus) {
-          $('#userUpdate').dialog('close')
-          $('#tipMsg').text(result.msg)
+          $('#loadMsg').text('')
           if (0 !== result.code) {
-            $('#loadMsg').text('')
+            // 校验失败（例如 B3 Key 与链滴不一致）时保留弹窗，用红字显示真实原因
+            $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(result.msg))
             return
           }
-
+          $('#userUpdate').dialog('close')
+          $('#tipMsg').text(result.msg)
           admin.userList.getList(admin.userList.pageInfo.currentPage)
-
-          $('#loadMsg').text('')
         },
       })
     }

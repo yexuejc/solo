@@ -357,7 +357,7 @@ admin.article = {
       $(this).addClass('selected')
     })
 
-    $('#tipMsg').text(Label.uploadMsg)
+    admin.showUploadTip()
 
     // For tag auto-completion
     $.ajax({// Gets all tags
@@ -555,6 +555,6 @@ admin.register.article = {
     admin.editors.abstractEditor.setContent('')
     admin.editors.articleEditor.setContent('')
     $('#loadMsg').text('')
-    $('#tipMsg').text(Label.uploadMsg)
+    admin.showUploadTip()
   },
 }

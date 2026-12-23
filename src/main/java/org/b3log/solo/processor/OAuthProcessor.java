@@ -16,6 +16,7 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.b3log.latke.Keys;
 import org.b3log.latke.Latkes;
 import org.b3log.latke.http.Request;
 import org.b3log.latke.http.RequestContext;
@@ -26,6 +27,7 @@ import org.b3log.latke.model.Role;
 import org.b3log.latke.model.User;
 import org.b3log.latke.service.LangPropsService;
 import org.b3log.latke.util.Requests;
+import org.b3log.latke.util.URLs;
 import org.b3log.solo.Server;
 import org.b3log.solo.model.UserExt;
 import org.b3log.solo.service.*;
@@ -59,6 +61,11 @@ public class OAuthProcessor {
      * OAuth parameters - state &lt;state, redirectURL&gt;.
      */
     private static final Map<String, String> STATES = new ConcurrentHashMap();
+
+    /**
+     * OAuth bind parameters - state &lt;state, localUserId&gt;.
+     */
+    private static final Map<String, String> BIND_STATES = new ConcurrentHashMap();
 
     /**
      * Option query service.
@@ -109,6 +116,12 @@ public class OAuthProcessor {
 
         final String state = RandomStringUtils.randomAlphanumeric(16);
         STATES.put(state, referer);
+        if ("1".equals(context.param("bind"))) {
+            final JSONObject currentUser = Solos.getCurrentUser(context);
+            if (null != currentUser) {
+                BIND_STATES.put(state, currentUser.optString(Keys.OBJECT_ID));
+            }
+        }
 
         final String loginAuthURL = "https://ld246.com/login?goto=" + Latkes.getServePath() + "/login/callback";
         final String path = loginAuthURL + "&state=" + state + "&v=" + Server.VERSION;
@@ -121,13 +134,17 @@ public class OAuthProcessor {
      * @param context the specified context
      */
     public synchronized void authCallback(final RequestContext context) {
-        String state = context.param("state");
-        final String referer = STATES.get(state);
+        final String state = context.param("state");
+        if (StringUtils.isBlank(state)) {
+            context.sendError(400);
+            return;
+        }
+        final String referer = STATES.remove(state);
         if (null == referer) {
             context.sendError(400);
             return;
         }
-        STATES.remove(state);
+        final String bindUserId = BIND_STATES.remove(state);
 
         final Response response = context.getResponse();
         final Request request = context.getRequest();
@@ -143,6 +160,35 @@ public class OAuthProcessor {
         final String userName = userInfo.optString(User.USER_NAME);
         final String userAvatar = userInfo.optString("avatar");
 
+        // Bind LianDi account to the currently logged-in local account
+        if (null != bindUserId) {
+            final JSONObject currentUser = Solos.getCurrentUser(context);
+            if (null == currentUser || !bindUserId.equals(currentUser.optString(Keys.OBJECT_ID))) {
+                context.sendError(403);
+                return;
+            }
+            final JSONObject alreadyBound = userQueryService.getUserByGitHubId(userId);
+            if (null != alreadyBound && !alreadyBound.optString(Keys.OBJECT_ID).equals(bindUserId)) {
+                LOGGER.log(Level.WARN, "LianDi account [id={}] is already bound to another user", userId);
+                context.sendRedirect(Latkes.getServePath() + "/start?error=bindConflict&referer=" + URLs.encode(referer));
+                return;
+            }
+            currentUser.put(UserExt.USER_GITHUB_ID, userId);
+            currentUser.put(UserExt.USER_AVATAR, userAvatar);
+            try {
+                userMgmtService.updateUser(currentUser);
+            } catch (final Exception e) {
+                LOGGER.log(Level.ERROR, "Binds LianDi account failed", e);
+                context.sendError(500);
+                return;
+            }
+            Solos.login(currentUser, response);
+            Statics.clear();
+            context.sendRedirect(referer);
+            LOGGER.log(Level.INFO, "Bound LianDi [name={}, remoteAddr={}] to local account", userName, Requests.getRemoteAddr(request));
+            return;
+        }
+
         JSONObject user = userQueryService.getUserByGitHubId(userId);
         if (null == user) {
             if (!initService.isInited()) {
@@ -152,6 +198,7 @@ public class OAuthProcessor {
                 initReq.put(UserExt.USER_B3_KEY, userName);
                 initReq.put(UserExt.USER_GITHUB_ID, userId);
                 initService.init(initReq);
+                user = userQueryService.getUserByGitHubId(userId);
             } else {
                 user = userQueryService.getUserByName(userName);
                 if (null == user) {
@@ -163,18 +210,27 @@ public class OAuthProcessor {
                     addUserReq.put(UserExt.USER_B3_KEY, userName);
                     try {
                         userMgmtService.addUser(addUserReq);
+                        user = userQueryService.getUserByGitHubId(userId);
                     } catch (final Exception e) {
                         LOGGER.log(Level.ERROR, "Registers via oauth failed", e);
                         context.sendError(500);
                         return;
                     }
                 } else {
+                    // Never auto-bind a local password account or an account already linked to another LianDi user
+                    final boolean hasLocalPassword = StringUtils.isNotBlank(user.optString(UserExt.USER_PASSWORD_HASH));
+                    final String boundGithubId = user.optString(UserExt.USER_GITHUB_ID);
+                    if (hasLocalPassword || StringUtils.isNotBlank(boundGithubId)) {
+                        LOGGER.log(Level.WARN, "Refused to auto-bind LianDi [id={}, name={}] to existing local account", userId, userName);
+                        context.sendRedirect(Latkes.getServePath() + "/start?error=bindConflict&referer=" + URLs.encode(referer));
+                        return;
+                    }
                     user.put(UserExt.USER_GITHUB_ID, userId);
                     user.put(UserExt.USER_AVATAR, userAvatar);
                     try {
                         userMgmtService.updateUser(user);
                     } catch (final Exception e) {
-                        LOGGER.log(Level.ERROR, "Updates user id failed", e);
+                        LOGGER.log(Level.ERROR, "Binds local user with LianDi failed", e);
                         context.sendError(500);
                         return;
                     }
@@ -190,11 +246,11 @@ public class OAuthProcessor {
                 context.sendError(500);
                 return;
             }
+            user = userQueryService.getUserByName(userName);
         }
 
-        user = userQueryService.getUserByName(userName);
         if (null == user) {
-            LOGGER.log(Level.WARN, "Can't get user by name [" + userName + "]");
+            LOGGER.log(Level.WARN, "Can't get user after oauth callback [name=" + userName + "]");
             context.sendError(404);
             return;
         }

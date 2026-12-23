@@ -323,6 +323,13 @@
           "description": "用户 GitHub Open Id，社区端用户 id",
           "type": "String",
           "length": 32
+        },
+        {
+          "name": "userPasswordHash",
+          "description": "本地账号密码哈希（PBKDF2）",
+          "type": "String",
+          "length": 256,
+          "nullable": true
         }
       ]
     },

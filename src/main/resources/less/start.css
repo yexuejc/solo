@@ -240,14 +240,6 @@ blockquote {
  * @author <a href="http://vanessa.b3log.org">Liyuan Li</a>
  * @version 0.1.0.0, Jan 25, 2019
  */
-@-webkit-keyframes tooltip-appear {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 @keyframes tooltip-appear {
   from {
     opacity: 0;
@@ -305,14 +297,10 @@ blockquote {
 .vditor-tooltipped:focus:not(.vditor-menu--disabled)::after {
   display: inline-block;
   text-decoration: none;
-  -webkit-animation-name: tooltip-appear;
-          animation-name: tooltip-appear;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-fill-mode: forwards;
-          animation-fill-mode: forwards;
-  -webkit-animation-timing-function: ease-in;
-          animation-timing-function: ease-in;
+  animation-name: tooltip-appear;
+  animation-duration: 0.15s;
+  animation-fill-mode: forwards;
+  animation-timing-function: ease-in;
 }
 .vditor-tooltipped__s::after,
 .vditor-tooltipped__se::after,
@@ -404,16 +392,6 @@ blockquote {
  * @author <a href="http://vanessa.b3log.org">Liyuan Li</a>
  * @version 1.0.0.0, Jan 22, 2020
  */
-@-webkit-keyframes scale-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.5);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
 @keyframes scale-in {
   0% {
     opacity: 0;
@@ -435,22 +413,17 @@ blockquote {
   display: none;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   max-width: 320px;
   min-width: 80px;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-name: scale-in;
-          animation-name: scale-in;
-  -webkit-animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
-          animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
+  animation-duration: 0.15s;
+  animation-name: scale-in;
+  animation-timing-function: cubic-bezier(0.2, 0, 0.13, 1.5);
   color: var(--toolbar-icon-color);
 }
 .vditor-panel--none {
   padding: 0;
-  -webkit-animation: none;
-          animation: none;
+  animation: none;
   min-width: auto;
   max-width: none;
   white-space: nowrap;
@@ -589,7 +562,6 @@ blockquote {
   line-height: 1;
 }
 .vditor-toolbar--pin {
-  position: -webkit-sticky;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -734,15 +706,6 @@ blockquote {
     color: var(--toolbar-icon-hover-color);
   }
 }
-@-webkit-keyframes slideInDown {
-  from {
-    transform: translate3d(0, -100%, 0);
-    visibility: visible;
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
 @keyframes slideInDown {
   from {
     transform: translate3d(0, -100%, 0);
@@ -844,7 +807,6 @@ blockquote {
   font-size: 12px;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   float: right;
   margin: 8px 3px 0 0;
@@ -858,7 +820,6 @@ blockquote {
   cursor: row-resize;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   position: absolute;
   width: 100%;
@@ -904,17 +865,14 @@ blockquote {
   position: absolute;
   font-size: 12px;
   top: 10px;
-  -webkit-animation-duration: 0.15s;
-          animation-duration: 0.15s;
-  -webkit-animation-fill-mode: both;
-          animation-fill-mode: both;
+  animation-duration: 0.15s;
+  animation-fill-mode: both;
   left: 50%;
   z-index: 5;
 }
 .vditor-tip--show {
   display: block;
-  -webkit-animation-name: slideInDown;
-          animation-name: slideInDown;
+  animation-name: slideInDown;
 }
 .vditor-tip__content {
   text-align: left;
@@ -974,7 +932,6 @@ blockquote {
   margin-left: 24px;
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   color: var(--toolbar-icon-color);
 }
@@ -1431,7 +1388,6 @@ blockquote {
   /* works for line-numbers below 1000 lines */
   -webkit-user-select: none;
      -moz-user-select: none;
-      -ms-user-select: none;
           user-select: none;
   counter-reset: linenumber;
 }
@@ -1563,7 +1519,6 @@ blockquote {
   margin-bottom: 16px;
   -webkit-user-select: text;
      -moz-user-select: text;
-      -ms-user-select: text;
           user-select: text;
   color: #4285f4;
 }
@@ -2216,9 +2171,6 @@ blockquote {
 .vditor-sv::-moz-placeholder {
   color: var(--second-color);
 }
-.vditor-sv:-ms-input-placeholder {
-  color: var(--second-color);
-}
 .vditor-sv::placeholder {
   color: var(--second-color);
 }
@@ -2309,8 +2261,7 @@ input[type=text]:focus {
   background-color: #fff;
   margin: 0 auto;
   width: 760px;
-  -ms-grid-row-align: center;
-      align-self: center;
+  align-self: center;
   display: flex;
 }
 .main {
@@ -2372,6 +2323,130 @@ input[type=text]:focus {
 }
 .start .btn {
   margin: 0 10px 0 0;
+}
+/* start auth */
+.fn__none {
+  display: none !important;
+}
+.start-auth {
+  width: 380px;
+  max-width: 100%;
+  margin: 20px auto 0;
+  padding: 22px 24px 24px;
+  background-color: #fff;
+  border: 1px solid #e6e5d9;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(27, 31, 35, 0.04);
+  text-align: left;
+  box-sizing: border-box;
+}
+.start-auth h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.5;
+  color: #24292e;
+}
+.start-auth input[type=text],
+.start-auth input[type=password] {
+  display: block;
+  margin-top: 0;
+  padding: 9px 10px;
+  font-size: 14px;
+}
+.start-auth p {
+  margin: 12px 0 0;
+}
+.start-auth .btn {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: 9px 15px;
+  box-sizing: border-box;
+  line-height: 20px;
+  font-size: 14px;
+  text-align: center;
+  text-decoration: none;
+}
+.start-auth__error {
+  margin-bottom: 14px;
+  padding: 8px 10px;
+  border: 1px solid #f0c2bd;
+  border-radius: 4px;
+  background-color: #fdf3f2;
+  font-size: 13px;
+  font-weight: normal;
+  line-height: 1.5;
+}
+.start-auth__submit {
+  margin-top: 16px !important;
+}
+.start-auth__divider {
+  display: flex;
+  align-items: center;
+  margin: 18px 0 14px;
+  color: #999;
+  font-size: 12px;
+}
+.start-auth__divider::before,
+.start-auth__divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background-color: #e6e5d9;
+}
+.start-auth__divider span {
+  padding: 0 10px;
+}
+.start-auth__oauth {
+  font-weight: normal;
+}
+.start-auth__switch {
+  text-align: center;
+  font-size: 13px;
+}
+.start-auth__register {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1px dashed #e6e5d9;
+}
+/* start header */
+.start__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 14px 8px 20px;
+}
+.start__header .start__title {
+  display: inline-flex;
+  align-items: center;
+}
+.start__header .start__logo {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 12px;
+  line-height: 0;
+}
+.start__header .start__icon {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+  padding: 0;
+  color: #3b3e43;
+  transition: all 0.15s ease-in-out;
+}
+.start__header .start__icon:hover {
+  transform: scale(1.12);
+}
+.start__header .start__help {
+  display: inline-flex;
+  align-items: center;
+  line-height: 0;
+}
+.start__header .start__help svg {
+  display: block;
+  width: 22px;
+  height: 22px;
 }
 /* start search */
 .search {

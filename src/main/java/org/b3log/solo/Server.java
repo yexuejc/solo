@@ -42,6 +42,7 @@ import org.b3log.solo.processor.console.*;
 import org.b3log.solo.repository.OptionRepository;
 import org.b3log.solo.service.*;
 import org.b3log.solo.util.Markdowns;
+import org.b3log.solo.util.Solos;
 import org.b3log.solo.util.Statics;
 import org.json.JSONObject;
 
@@ -65,7 +66,7 @@ public final class Server extends BaseServer {
     /**
      * Solo version.
      */
-    public static final String VERSION = "4.4.0";
+    public static final String VERSION = "4.5.0";
 
     /**
      * In-Memory tail logger writer.
@@ -481,6 +482,22 @@ public final class Server extends BaseServer {
         oauthGroup.get("/login/redirect", oAuthProcessor::redirectAuth).
                 get("/login/callback", oAuthProcessor::authCallback);
 
+        final PasswordProcessor passwordProcessor = beanManager.getReference(PasswordProcessor.class);
+        final Dispatcher.RouterGroup passwordGroup = Dispatcher.group();
+        passwordGroup.post("/login/init", passwordProcessor::initLocalAdmin).
+                post("/login/password", passwordProcessor::login).
+                post("/login/register", passwordProcessor::register);
+
+        final LocalUploadProcessor localUploadProcessor = beanManager.getReference(LocalUploadProcessor.class);
+        // Supports configurable local image path rules (1-8 directory segments under /uploads/)
+        for (int depth = 1; depth <= Solos.MAX_LOCAL_IMAGE_PATH_RULE_SEGMENTS; depth++) {
+            final StringBuilder uploadUriTemplate = new StringBuilder("/uploads");
+            for (int i = 0; i < depth; i++) {
+                uploadUriTemplate.append("/{p").append(i).append("}");
+            }
+            Dispatcher.get(uploadUriTemplate.toString(), localUploadProcessor::serve);
+        }
+
         final SearchProcessor searchProcessor = beanManager.getReference(SearchProcessor.class);
         final Dispatcher.RouterGroup searchGroup = Dispatcher.group();
         searchGroup.get("/opensearch.xml", searchProcessor::showOpensearchXML).
@@ -527,6 +544,7 @@ public final class Server extends BaseServer {
                 "/admin-others.do",
                 "/admin-draft-list.do",
                 "/admin-user-list.do",
+                "/admin-image-bed.do",
                 "/admin-category-list.do",
                 "/admin-theme-list.do",
                 "/admin-plugin-list.do",
@@ -598,6 +616,12 @@ public final class Server extends BaseServer {
                 get("/console/preference/", preferenceConsole::getPreference).
                 put("/console/preference/", preferenceConsole::updatePreference);
 
+        final ImageBedConsole imageBedConsole = beanManager.getReference(ImageBedConsole.class);
+        final Dispatcher.RouterGroup imageBedConsoleGroup = Dispatcher.group();
+        imageBedConsoleGroup.middlewares(consoleAdminAuthMidware::handle);
+        imageBedConsoleGroup.get("/console/image-bed", imageBedConsole::getImageBedSettings).
+                put("/console/image-bed", imageBedConsole::updateImageBedSettings);
+
         final SkinConsole skinConsole = beanManager.getReference(SkinConsole.class);
         final Dispatcher.RouterGroup skinConsoleGroup = Dispatcher.group();
         skinConsoleGroup.middlewares(consoleAdminAuthMidware::handle);
@@ -624,6 +648,8 @@ public final class Server extends BaseServer {
                 delete("/console/user/{id}", userConsole::removeUser).
                 get("/console/users/{page}/{pageSize}/{windowSize}", userConsole::getUsers).
                 get("/console/user/{id}", userConsole::getUser).
+                delete("/console/user/{id}/ld246", userConsole::unbindLD246).
+                put("/console/user/password/{id}", userConsole::resetUserPassword).
                 get("/console/changeRole/{id}", userConsole::changeUserRole);
 
         final StaticSiteConsole staticSiteConsole = beanManager.getReference(StaticSiteConsole.class);
@@ -633,6 +659,11 @@ public final class Server extends BaseServer {
 
         final FetchUploadProcessor fetchUploadProcessor = beanManager.getReference(FetchUploadProcessor.class);
         Dispatcher.post("/upload/fetch", fetchUploadProcessor::fetchUpload, consoleAuthMidware::handle);
+
+        final PasswordProcessor passwordProcessor = beanManager.getReference(PasswordProcessor.class);
+        final LocalUploadProcessor localUploadProcessor = beanManager.getReference(LocalUploadProcessor.class);
+        Dispatcher.put("/console/user/password", passwordProcessor::changePassword, consoleAuthMidware::handle);
+        Dispatcher.post("/upload/local", localUploadProcessor::upload, consoleAuthMidware::handle);
     }
 
     /**

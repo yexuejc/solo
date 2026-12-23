@@ -31,14 +31,24 @@ import org.b3log.latke.util.Strings;
 import org.b3log.solo.Server;
 import org.b3log.solo.model.Article;
 import org.b3log.solo.model.Common;
+import org.b3log.solo.model.Option;
 import org.b3log.solo.model.UserExt;
 import org.b3log.solo.repository.UserRepository;
+import org.b3log.solo.service.OptionQueryService;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.LocalDate;
+import java.util.Base64;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 
 /**
  * Solo utilities.
@@ -188,6 +198,243 @@ public final class Solos {
     private static String uploadToken = "";
     private static String uploadURL = "https://ld246.com/upload/client";
     private static String uploadMsg = "";
+    private static String uploadTokenOwner = "";
+
+    /**
+     * Gets the configured image bed: "local" (default) or "ld246".
+     *
+     * @return image bed name
+     */
+    public static String getImageBed() {
+        final JSONObject preference = BeanManager.getInstance().getReference(OptionQueryService.class).getPreference();
+        if (null == preference) {
+            return Option.DefaultPreference.DEFAULT_IMAGE_BED;
+        }
+        final String imageBed = preference.optString(Option.ID_C_IMAGE_BED);
+        return StringUtils.isBlank(imageBed) ? Option.DefaultPreference.DEFAULT_IMAGE_BED : imageBed;
+    }
+
+    /**
+     * Gets the local image storage directory.
+     *
+     * @return absolute directory path
+     */
+    public static String getLocalImagePath() {
+        final JSONObject preference = BeanManager.getInstance().getReference(OptionQueryService.class).getPreference();
+        final String configured = null == preference ? "" : preference.optString(Option.ID_C_LOCAL_IMAGE_PATH);
+        if (StringUtils.isNotBlank(configured)) {
+            return configured.trim();
+        }
+        return System.getProperty("user.home") + File.separator + "solo-uploads";
+    }
+
+    /**
+     * Gets the public URL prefix for local images.
+     *
+     * @return URL prefix without trailing slash
+     */
+    public static String getLocalImageURLPrefix() {
+        final JSONObject preference = BeanManager.getInstance().getReference(OptionQueryService.class).getPreference();
+        final String configured = null == preference ? "" : preference.optString(Option.ID_C_LOCAL_IMAGE_URL_PREFIX);
+        if (StringUtils.isNotBlank(configured)) {
+            return StringUtils.removeEnd(configured.trim(), "/");
+        }
+        return Latkes.getServePath() + "/uploads";
+    }
+
+    /**
+     * Max local image file size in MB, between 1 and 500.
+     */
+    public static final int MAX_LOCAL_IMAGE_SIZE_MB = 500;
+
+    /**
+     * Max segments of local image path rule.
+     */
+    public static final int MAX_LOCAL_IMAGE_PATH_RULE_SEGMENTS = 8;
+
+    private static final Pattern LOCAL_IMAGE_PATH_RULE_PATTERN = Pattern.compile("^[A-Za-z0-9_\\-/.]+$");
+
+    /**
+     * Gets the max local image file size in MB (1-500, default 10).
+     *
+     * @return max size in MB
+     */
+    public static int getLocalImageMaxSizeMB() {
+        final JSONObject preference = BeanManager.getInstance().getReference(OptionQueryService.class).getPreference();
+        final String configured = null == preference ? "" : preference.optString(Option.ID_C_LOCAL_IMAGE_MAX_SIZE);
+        try {
+            final int size = Integer.parseInt(StringUtils.trim(configured));
+            if (1 <= size && size <= MAX_LOCAL_IMAGE_SIZE_MB) {
+                return size;
+            }
+        } catch (final Exception ignored) {
+        }
+        return Integer.parseInt(Option.DefaultPreference.DEFAULT_LOCAL_IMAGE_MAX_SIZE);
+    }
+
+    /**
+     * Gets the local image relative path rule, e.g. {yyyy}/{MM}/{dd}.
+     *
+     * @return path rule
+     */
+    public static String getLocalImagePathRule() {
+        final JSONObject preference = BeanManager.getInstance().getReference(OptionQueryService.class).getPreference();
+        final String configured = null == preference ? "" : preference.optString(Option.ID_C_LOCAL_IMAGE_PATH_RULE);
+        if (isValidLocalImagePathRule(configured)) {
+            return configured.trim();
+        }
+        return Option.DefaultPreference.DEFAULT_LOCAL_IMAGE_PATH_RULE;
+    }
+
+    /**
+     * Checks whether the specified local image path rule is valid.
+     * <p>
+     * Supported tokens: {yyyy}, {MM}, {dd}. Literal characters: letters, digits, '_', '-', '.', '/'.
+     * </p>
+     *
+     * @param rule the specified rule
+     * @return {@code true} if valid, {@code false} otherwise
+     */
+    public static boolean isValidLocalImagePathRule(final String rule) {
+        if (StringUtils.isBlank(rule)) {
+            return false;
+        }
+        final String trimmed = rule.trim();
+        if (trimmed.length() > 120 || trimmed.startsWith("/") || trimmed.endsWith("/") || trimmed.contains("//")
+                || trimmed.contains("..") || trimmed.contains("\\")) {
+            return false;
+        }
+        final String resolved = trimmed.replace("{yyyy}", "2000").replace("{MM}", "01").replace("{dd}", "01");
+        if (resolved.contains("{") || resolved.contains("}") || !LOCAL_IMAGE_PATH_RULE_PATTERN.matcher(resolved).matches()) {
+            return false;
+        }
+        return resolved.split("/").length <= MAX_LOCAL_IMAGE_PATH_RULE_SEGMENTS;
+    }
+
+    /**
+     * Resolves the specified local image path rule with the specified date.
+     *
+     * @param rule the specified rule, uses default rule if blank/invalid
+     * @param date the specified date
+     * @return relative path with '/' separators
+     */
+    public static String resolveLocalImagePathRule(final String rule, final LocalDate date) {
+        String ret = rule;
+        if (!isValidLocalImagePathRule(ret)) {
+            ret = Option.DefaultPreference.DEFAULT_LOCAL_IMAGE_PATH_RULE;
+        }
+        ret = ret.trim().replace("{yyyy}", String.format("%04d", date.getYear())).
+                replace("{MM}", String.format("%02d", date.getMonthValue())).
+                replace("{dd}", String.format("%02d", date.getDayOfMonth()));
+        return ret;
+    }
+
+    /**
+     * Issues a short-lived upload token bound to the specified user (local image bed).
+     *
+     * @param user the specified user
+     * @return token
+     */
+    public static String issueLocalUploadToken(final JSONObject user) {
+        final String key = user.optString(Keys.OBJECT_ID) + "|" + user.optString(UserExt.USER_B3_KEY);
+        final long expires = System.currentTimeMillis() + 3600000L;
+        return expires + "." + localUploadSignature(key + "|" + expires);
+    }
+
+    /**
+     * Verifies a local upload token for the specified user.
+     *
+     * @param token the specified token
+     * @param user  the specified user
+     * @return {@code true} if valid, {@code false} otherwise
+     */
+    public static boolean verifyLocalUploadToken(final String token, final JSONObject user) {
+        if (StringUtils.isBlank(token)) {
+            return false;
+        }
+        final int idx = token.indexOf('.');
+        if (idx < 1) {
+            return false;
+        }
+        try {
+            final long expires = Long.parseLong(token.substring(0, idx));
+            if (expires < System.currentTimeMillis()) {
+                return false;
+            }
+            final String key = user.optString(Keys.OBJECT_ID) + "|" + user.optString(UserExt.USER_B3_KEY);
+            final String expected = localUploadSignature(key + "|" + expires);
+            return MessageDigest.isEqual(expected.getBytes(StandardCharsets.UTF_8), token.substring(idx + 1).getBytes(StandardCharsets.UTF_8));
+        } catch (final Exception e) {
+            return false;
+        }
+    }
+
+    private static String localUploadSignature(final String payload) {
+        try {
+            final Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(COOKIE_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(mac.doFinal(payload.getBytes(StandardCharsets.UTF_8)));
+        } catch (final Exception e) {
+            throw new IllegalStateException("Signs upload token failed", e);
+        }
+    }
+
+    /**
+     * Gets the last upload error message from the image bed service.
+     *
+     * @return upload error message, empty if none
+     */
+    public static String getUploadMsg() {
+        return uploadMsg;
+    }
+
+    /**
+     * Clears the cached LianDi upload token and error message.
+     */
+    public static synchronized void resetUploadTokenCache() {
+        uploadTokenOwner = "";
+        uploadTokenCheckTime = 0;
+        uploadTokenTime = 0;
+        uploadToken = "";
+        uploadURL = "https://ld246.com/upload/client";
+        uploadMsg = "";
+    }
+
+    /**
+     * Verifies the B3 Key against LianDi and caches the upload token on success.
+     *
+     * @param userName the specified user name
+     * @param userB3Key the specified B3 Key
+     * @return empty string if valid or verification is unavailable, otherwise the error message from LianDi
+     */
+    public static synchronized String checkLd246B3Key(final String userName, final String userB3Key) {
+        try {
+            final JSONObject requestJSON = new JSONObject().put(User.USER_NAME, userName).put(UserExt.USER_B3_KEY, userB3Key);
+            final HttpResponse res = HttpRequest.post("https://ld246.com/apis/upload/token").trustAllCerts(true).followRedirects(true).
+                    body(requestJSON.toString()).connectionTimeout(3000).timeout(7000).header("User-Agent", Solos.USER_AGENT).send();
+            if (200 != res.statusCode()) {
+                return "";
+            }
+            res.charset("UTF-8");
+            final JSONObject result = new JSONObject(res.bodyText());
+            if (0 != result.optInt(Keys.CODE)) {
+                return result.optString(Keys.MSG);
+            }
+
+            final JSONObject data = result.optJSONObject(Common.DATA);
+            final long now = System.currentTimeMillis();
+            uploadTokenOwner = userName + "\n" + userB3Key;
+            uploadTokenCheckTime = now;
+            uploadTokenTime = now;
+            uploadToken = data.optString("uploadToken");
+            uploadURL = data.optString("uploadURL");
+            uploadMsg = "";
+            return "";
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Verifies B3 key failed: " + e.getMessage());
+            return "";
+        }
+    }
 
     /**
      * Gets upload token.
@@ -195,11 +442,18 @@ public final class Solos {
      * @param context the specified context
      * @return upload token and URL, returns {@code null} if not found
      */
-    public static JSONObject getUploadToken(final RequestContext context) {
+    public static synchronized JSONObject getUploadToken(final RequestContext context) {
         try {
             final JSONObject currentUser = getCurrentUser(context);
             if (null == currentUser) {
                 return null;
+            }
+
+            if (!"ld246".equalsIgnoreCase(getImageBed())) {
+                return new JSONObject().
+                        put(Common.UPLOAD_TOKEN, issueLocalUploadToken(currentUser)).
+                        put(Common.UPLOAD_URL, Latkes.getServePath() + "/upload/local").
+                        put(Common.UPLOAD_MSG, "");
             }
 
             final String userName = currentUser.optString(User.USER_NAME);
@@ -208,19 +462,33 @@ public final class Solos {
                 return null;
             }
 
+            // 上传令牌与用户名、B3 Key 绑定；任一变化都必须立即放弃旧缓存，避免改完 B3 Key 后仍返回旧令牌/旧报错
+            final String owner = userName + "\n" + userB3Key;
+            if (!owner.equals(uploadTokenOwner)) {
+                uploadTokenOwner = owner;
+                uploadTokenCheckTime = 0;
+                uploadTokenTime = 0;
+                uploadToken = "";
+                uploadURL = "https://ld246.com/upload/client";
+                uploadMsg = "";
+            }
+
             final long now = System.currentTimeMillis();
-            if (3600000 >= now - uploadTokenTime) {
+            if (StringUtils.isNotBlank(uploadToken) && 3600000 >= now - uploadTokenTime) {
                 return new JSONObject().
                         put(Common.UPLOAD_TOKEN, uploadToken).
                         put(Common.UPLOAD_URL, uploadURL).
-                        put(Common.UPLOAD_MSG, uploadMsg);
+                        put(Common.UPLOAD_MSG, "");
             }
 
             if (15000 >= now - uploadTokenCheckTime) {
+                if (StringUtils.isBlank(uploadToken)) {
+                    return null;
+                }
                 return new JSONObject().
                         put(Common.UPLOAD_TOKEN, uploadToken).
                         put(Common.UPLOAD_URL, uploadURL).
-                        put(Common.UPLOAD_MSG, uploadMsg);
+                        put(Common.UPLOAD_MSG, "");
             }
 
             final JSONObject requestJSON = new JSONObject().put(User.USER_NAME, userName).put(UserExt.USER_B3_KEY, userB3Key);
@@ -233,6 +501,8 @@ public final class Solos {
             res.charset("UTF-8");
             final JSONObject result = new JSONObject(res.bodyText());
             if (0 != result.optInt(Keys.CODE)) {
+                uploadTokenTime = 0;
+                uploadToken = "";
                 uploadMsg = result.optString(Keys.MSG);
                 LOGGER.log(Level.ERROR, uploadMsg);
                 return null;

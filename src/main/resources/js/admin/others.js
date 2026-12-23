@@ -125,7 +125,32 @@ admin.others = {
         $input.val('')
       },
     })
-  }
+  },
+  changePassword: function () {
+    const newPassword = $('#newPassword').val()
+    const confirm = $('#newPasswordConfirm').val()
+    if (newPassword !== confirm) {
+      $('#tipMsg').text(Label.passwordMismatchLabel)
+      return
+    }
+    $.ajax({
+      url: Label.servePath + '/console/user/password',
+      type: 'PUT',
+      cache: false,
+      data: JSON.stringify({
+        'oldPassword': $('#oldPassword').val(),
+        'newPassword': newPassword,
+      }),
+      success: function (result) {
+        $('#tipMsg').text(result.msg)
+        if (0 === result.code) {
+          $('#oldPassword').val('')
+          $('#newPassword').val('')
+          $('#newPasswordConfirm').val('')
+        }
+      },
+    })
+  },
 }
 
 /*

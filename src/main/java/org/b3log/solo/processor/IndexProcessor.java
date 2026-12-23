@@ -200,6 +200,8 @@ public class IndexProcessor {
         dataModel.put(Common.STATIC_RESOURCE_VERSION, Latkes.getStaticResourceVersion());
         dataModel.put(Common.YEAR, String.valueOf(Calendar.getInstance().get(Calendar.YEAR)));
         dataModel.put(Common.REFERER, URLs.encode(referer));
+        dataModel.put("inited", initService.isInited());
+        dataModel.put("loginError", StringUtils.defaultString(context.param("error")));
         Keys.fillRuntime(dataModel);
         dataModelService.fillFaviconURL(dataModel, optionQueryService.getPreference());
         dataModelService.fillUsite(dataModel);
