@@ -278,6 +278,7 @@ proxy_set_header  X-Real-IP $remote_addr;
 * [Solo 从设计到实现](https://ld246.com/article/1537690756242)
 * [Solo 皮肤开发指南](https://ld246.com/article/1493814851007)
 * [插件开发](https://docs.google.com/document/pub?id=15H7Q3EBo-44v61Xp_epiYY7vK_gPJLkQaT7T1gkE64w&pli=1)
+* [Solo 4.5.0 更新说明：本地账号登录、本地图床、Docker 部署与升级](docs/v4.5.0.md)
 
 ## 🏘️ 社区
 
