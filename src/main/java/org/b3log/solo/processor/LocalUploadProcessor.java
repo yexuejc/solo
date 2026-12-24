@@ -29,6 +29,7 @@ import org.b3log.solo.util.Solos;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -36,6 +37,7 @@ import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -62,6 +64,16 @@ public class LocalUploadProcessor {
 
     private static final Set<String> ALLOWED_EXTENSIONS = new HashSet<>(Arrays.asList(
             "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"));
+
+    /**
+     * Checks whether the specified file extension is allowed for local images.
+     *
+     * @param ext the specified extension (case-insensitive, without dot)
+     * @return {@code true} if allowed
+     */
+    public static boolean isAllowedImageExtension(final String ext) {
+        return ALLOWED_EXTENSIONS.contains(StringUtils.lowerCase(StringUtils.trimToEmpty(ext)));
+    }
 
     private static final Map<String, String> CONTENT_TYPES = new HashMap<>();
 
@@ -169,18 +181,259 @@ public class LocalUploadProcessor {
     }
 
     /**
+     * Extracts the raw path part of the specified URL, ignoring scheme, host, query and fragment.
+     *
+     * @param url the specified URL
+     * @return the URL path, or {@code null} if it cannot be determined
+     */
+    public static String urlPath(final String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        final String trimmed = StringUtils.trim(url);
+        String normalized = trimmed;
+        if (normalized.startsWith("//")) {
+            normalized = "http:" + normalized;
+        }
+        if (normalized.startsWith("/")) {
+            return StringUtils.substringBefore(StringUtils.substringBefore(normalized, "?"), "#");
+        }
+        try {
+            final URI uri = new URI(normalized);
+            final String path = uri.getRawPath();
+            if (StringUtils.isNotBlank(path)) {
+                return path;
+            }
+            if (StringUtils.isNotBlank(uri.getHost())) {
+                return "/";
+            }
+        } catch (final Exception ignored) {
+        }
+        final String withoutQuery = StringUtils.substringBefore(StringUtils.substringBefore(normalized, "?"), "#");
+        final int schemeIdx = withoutQuery.indexOf("://");
+        if (schemeIdx >= 0) {
+            final int slash = withoutQuery.indexOf('/', schemeIdx + 3);
+            return slash >= 0 ? withoutQuery.substring(slash) : "/";
+        }
+        return null;
+    }
+
+    /**
+     * Extracts the lower-case host part of the specified URL.
+     *
+     * @param url the specified URL
+     * @return host, or {@code null} if the URL is relative or has no host
+     */
+    private static String urlHost(final String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        String s = StringUtils.trim(url);
+        if (s.startsWith("//")) {
+            s = "http:" + s;
+        }
+        if (s.startsWith("/")) {
+            return null;
+        }
+        try {
+            final URI uri = new URI(s);
+            final String host = uri.getHost();
+            if (StringUtils.isNotBlank(host)) {
+                return StringUtils.lowerCase(host);
+            }
+        } catch (final Exception ignored) {
+        }
+        final String withoutQuery = StringUtils.substringBefore(StringUtils.substringBefore(s, "?"), "#");
+        final int schemeIdx = withoutQuery.indexOf("://");
+        if (schemeIdx < 0) {
+            return null;
+        }
+        String authority = StringUtils.substringBefore(withoutQuery.substring(schemeIdx + 3), "/");
+        authority = StringUtils.substringAfterLast(authority, "@");
+        if (authority.startsWith("[")) {
+            final int end = authority.indexOf(']');
+            if (end > 0) {
+                return StringUtils.lowerCase(authority.substring(1, end));
+            }
+        }
+        final int colonIdx = authority.indexOf(':');
+        if (colonIdx >= 0) {
+            authority = authority.substring(0, colonIdx);
+        }
+        return StringUtils.isNotBlank(authority) ? StringUtils.lowerCase(authority) : null;
+    }
+
+    /**
+     * Cached local image URL rules.
+     */
+    private static volatile LocalURLRules cachedLocalURLRules;
+
+    private static final class LocalURLRules {
+
+        private final long time = System.currentTimeMillis();
+        private final String prefixHost;
+        private final Set<String> siteHosts = new HashSet<>();
+        private final Set<String> siteRoots = new HashSet<>();
+        private final boolean loopbackSite;
+        private final Set<String> pathPrefixes = new LinkedHashSet<>();
+
+        private LocalURLRules() {
+            final String configuredPrefix = Solos.getLocalImageURLPrefix();
+            this.prefixHost = urlHost(configuredPrefix);
+            final String serverHost = urlHost("http://" + StringUtils.defaultString(Latkes.getServerHost()));
+            final String serveHost = urlHost(Latkes.getServePath());
+            addSiteHost(serverHost);
+            addSiteHost(serveHost);
+            if (StringUtils.isNotBlank(prefixHost)) {
+                addSiteHost(prefixHost);
+            }
+            this.loopbackSite = isLoopbackHost(serverHost) || isLoopbackHost(serveHost);
+
+            addPathPrefix(urlPath(configuredPrefix));
+            addPathPrefix(urlPath(Latkes.getServePath() + "/uploads"));
+            this.pathPrefixes.add("/uploads");
+        }
+
+        private void addSiteHost(final String host) {
+            if (StringUtils.isBlank(host)) {
+                return;
+            }
+            final String lower = StringUtils.lowerCase(host);
+            if (this.siteHosts.add(lower)) {
+                final String root = rootDomain(lower);
+                if (StringUtils.isNotBlank(root)) {
+                    this.siteRoots.add(root);
+                }
+            }
+        }
+
+        private void addPathPrefix(final String rawPath) {
+            if (StringUtils.isBlank(rawPath)) {
+                return;
+            }
+            final String normalized = StringUtils.removeEnd(rawPath, "/");
+            if (StringUtils.isNotBlank(normalized)) {
+                this.pathPrefixes.add(normalized);
+            }
+        }
+
+        private boolean allowsHost(final String host) {
+            if (StringUtils.isBlank(host)) {
+                return true;
+            }
+            final String lower = StringUtils.lowerCase(host);
+            if (this.siteHosts.contains(lower)) {
+                return true;
+            }
+            if (this.loopbackSite && isLoopbackHost(lower)) {
+                return true;
+            }
+            if (StringUtils.isNotBlank(this.prefixHost) && this.prefixHost.equals(lower)) {
+                return true;
+            }
+            final String root = rootDomain(lower);
+            return StringUtils.isNotBlank(root) && this.siteRoots.contains(root);
+        }
+    }
+
+    private static boolean isLoopbackHost(final String host) {
+        if (StringUtils.isBlank(host)) {
+            return false;
+        }
+        final String lower = StringUtils.lowerCase(host);
+        return "localhost".equals(lower) || "127.0.0.1".equals(lower) || "::1".equals(lower) ||
+                lower.endsWith(".localhost");
+    }
+
+    private static String rootDomain(final String host) {
+        if (StringUtils.isBlank(host) || isLoopbackHost(host) || host.matches("^\\d{1,3}(\\.\\d{1,3}){3}$") ||
+                host.contains(":")) {
+            return null;
+        }
+        final String[] parts = StringUtils.split(host, ".");
+        if (null == parts || parts.length < 2) {
+            return null;
+        }
+        int idx = parts.length - 2;
+        final String tld = parts[parts.length - 1];
+        final String second = parts[idx];
+        if (parts.length >= 3 && 2 == tld.length() &&
+                ("com".equals(second) || "net".equals(second) || "org".equals(second) ||
+                        "gov".equals(second) || "edu".equals(second) || "ac".equals(second) || "co".equals(second))) {
+            idx--;
+        }
+        final StringBuilder sb = new StringBuilder();
+        for (int i = idx; i < parts.length; i++) {
+            if (sb.length() > 0) {
+                sb.append('.');
+            }
+            sb.append(parts[i]);
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Clears the cached local image URL rules.
+     */
+    public static void resetLocalURLPathCache() {
+        cachedLocalURLRules = null;
+    }
+
+    /**
+     * Gets the cached local image URL rules, refreshing them every 5 seconds.
+     *
+     * @return local image URL rules
+     */
+    private static LocalURLRules localURLRules() {
+        final LocalURLRules cached = cachedLocalURLRules;
+        if (null != cached && 5000L > System.currentTimeMillis() - cached.time) {
+            return cached;
+        }
+        final LocalURLRules rules = new LocalURLRules();
+        cachedLocalURLRules = rules;
+        return rules;
+    }
+
+    /**
+     * Resolves the relative storage path of a local image URL, ignoring scheme and host so that
+     * the same local image is recognized under the site's other domains (for example www vs blog)
+     * or http/https. Third-party domains are never treated as local even when their path contains
+     * {@code /uploads/}.
+     *
+     * @param url the specified URL
+     * @return relative storage path, or {@code null} if not a local image URL path
+     */
+    public static String localRelativePath(final String url) {
+        final String path = urlPath(url);
+        if (StringUtils.isBlank(path)) {
+            return null;
+        }
+        final LocalURLRules rules = localURLRules();
+        if (!rules.allowsHost(urlHost(url))) {
+            return null;
+        }
+        for (final String prefix : rules.pathPrefixes) {
+            final String prefixWithSlash = prefix + "/";
+            if (path.startsWith(prefixWithSlash)) {
+                return path.substring(prefixWithSlash.length());
+            }
+        }
+        return null;
+    }
+
+    /**
      * Determines whether the specified URL points to the local image bed.
+     * <p>
+     * Matching is based on the URL path and the site's own hosts instead of the full scheme/host
+     * prefix, so local images remain local when accessed through another domain of the site (for
+     * example www vs blog) or http/https, while third-party image URLs are not misclassified.
+     * </p>
      *
      * @param url the specified URL
      * @return {@code true} if it is a local image bed URL
      */
     public static boolean isLocalImageURL(final String url) {
-        if (StringUtils.isBlank(url)) {
-            return false;
-        }
-        final String prefix = Solos.getLocalImageURLPrefix() + "/";
-        final String legacyPrefix = StringUtils.removeEnd(Latkes.getServePath(), "/") + "/uploads/";
-        return url.startsWith(prefix) || url.startsWith(legacyPrefix) || url.startsWith("/uploads/");
+        return StringUtils.isNotBlank(localRelativePath(url));
     }
 
     /**
@@ -190,19 +443,7 @@ public class LocalUploadProcessor {
      * @return file path, or {@code null} if not a valid local image file
      */
     public static Path resolveLocalURL(final String url) {
-        if (!isLocalImageURL(url)) {
-            return null;
-        }
-        final String prefix = Solos.getLocalImageURLPrefix() + "/";
-        final String legacyPrefix = StringUtils.removeEnd(Latkes.getServePath(), "/") + "/uploads/";
-        String relative;
-        if (url.startsWith(prefix)) {
-            relative = StringUtils.substringAfter(url, prefix);
-        } else if (url.startsWith(legacyPrefix)) {
-            relative = StringUtils.substringAfter(url, legacyPrefix);
-        } else {
-            relative = StringUtils.substringAfter(url, "/uploads/");
-        }
+        final String relative = localRelativePath(url);
         if (StringUtils.isBlank(relative) || relative.contains("..") || relative.contains("\\") || relative.contains("%")) {
             return null;
         }

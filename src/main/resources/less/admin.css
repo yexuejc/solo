@@ -3442,6 +3442,42 @@ button[disabled]:hover {
 .image-list__toolbar button {
   margin: 0;
 }
+.image-list__task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  color: #374151;
+  font-size: 12px;
+  line-height: 1.6;
+  background-color: #eef6ff;
+  border: 1px solid #cfe3fb;
+  border-radius: 4px;
+}
+.image-list__task-state {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 18px;
+}
+.image-list__task-state--running {
+  color: #b45309;
+  background-color: #fef3c7;
+}
+.image-list__task-state--success {
+  color: #1b8f88;
+  background-color: #e3f6f4;
+}
+.image-list__task-state--failed {
+  color: #b91c1c;
+  background-color: #fee2e2;
+}
+.image-list__task-detail {
+  color: #4b5563;
+}
 .image-list__bed {
   margin-right: 8px;
   color: #4b5563;
@@ -3714,6 +3750,61 @@ button[disabled]:hover {
 .image-list-modal__label {
   margin-bottom: 6px;
   color: #6b7280;
+  font-size: 12px;
+}
+.image-list-modal--fix {
+  max-width: 540px;
+}
+.image-list-domain-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+.image-list-domain-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 8px;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 18px;
+  word-break: break-all;
+  background-color: #e0ecff;
+  border-radius: 10px;
+}
+.image-list-domain-tag button {
+  margin: 0;
+  padding: 0 4px;
+  color: #1d4ed8;
+  font-size: 14px;
+  line-height: 16px;
+  cursor: pointer;
+  background-color: transparent;
+  border: 0;
+}
+.image-list-domain-empty {
+  color: #9ca3af;
+  font-size: 12px;
+}
+.image-list-domain-add {
+  display: flex;
+  gap: 6px;
+}
+.image-list-domain-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  border: 1px solid #d1d5db;
+  border-radius: 4px;
+}
+.image-list-domain-add button {
+  margin: 0;
+  height: 28px;
+  padding: 0 10px;
   font-size: 12px;
 }
 .image-list-modal__option {

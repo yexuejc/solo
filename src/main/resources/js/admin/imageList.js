@@ -50,12 +50,82 @@ function imageListTagClass (tag) {
   return 'image-list__tag--c' + (sum % 6)
 }
 
+function imageListBedTypeLabel (value) {
+  if ('local' === value) {
+    return Label.imageListSwitchLocalLabel || '本地图床'
+  }
+  if ('ld246' === value) {
+    return Label.imageListSwitchCloudLabel || '链滴图床'
+  }
+  if ('other' === value) {
+    return Label.imageListOtherBedLabel || '其他'
+  }
+  var raw = String(value || '')
+  if (0 === raw.indexOf('cloud:')) {
+    return raw.substring(6)
+  }
+  return raw
+}
+
+function imageListNormalizeDomain (raw) {
+  var s = String(null == raw ? '' : raw).trim().toLowerCase()
+  if (!s) {
+    return ''
+  }
+  var wildcard = false
+  if (0 === s.indexOf('*.')) {
+    wildcard = true
+    s = s.substring(2)
+  }
+  s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//, '')
+  var slash = s.indexOf('/')
+  if (slash >= 0) {
+    s = s.substring(0, slash)
+  }
+  var q = s.indexOf('?')
+  if (q >= 0) {
+    s = s.substring(0, q)
+  }
+  var h = s.indexOf('#')
+  if (h >= 0) {
+    s = s.substring(0, h)
+  }
+  var at = s.lastIndexOf('@')
+  if (at >= 0) {
+    s = s.substring(at + 1)
+  }
+  if (0 !== s.indexOf('[')) {
+    var colon = s.indexOf(':')
+    if (colon >= 0) {
+      s = s.substring(0, colon)
+    }
+  }
+  s = s.replace(/\.+$/, '')
+  if (!s) {
+    return ''
+  }
+  return wildcard ? '*.' + s : s
+}
+
 admin.imageList = {
   images: [],
   page: 1,
   pageSize: 20,
   total: 0,
   pageCount: 1,
+  bedTypes: [],
+  domains: {
+    local: [],
+    ld246: [],
+  },
+  defaultLocalDomain: '',
+  fixDraft: null,
+  tasks: [],
+  taskTimer: null,
+  taskStates: {},
+  isTaskRunning: false,
+  pendingTaskIds: {},
+  notifiedTaskIds: {},
   filters: {
     imageBed: '',
     status: '',
@@ -80,6 +150,7 @@ admin.imageList = {
       }
     })
     this.getImages()
+    this.loadTasks()
   },
   applyFilters: function () {
     this.filters = {
@@ -262,6 +333,15 @@ admin.imageList = {
         that.pageSize = result.pageSize || that.pageSize
         that.total = result.total || 0
         that.pageCount = result.pageCount || 1
+        if (result.imageBedDomains) {
+          that.domains = result.imageBedDomains
+        }
+        if (result.defaultLocalDomain) {
+          that.defaultLocalDomain = result.defaultLocalDomain
+        }
+        that.bedTypes = result.bedTypes || []
+        that.renderBedFilter()
+        that.updateSwitchButtons(that.isTaskRunning)
         $('#imageListBed').text((Label.imageListCurrentBedLabel || '当前图床：') +
           ('ld246' === result.imageBed ? '链滴图床' : '本地图床'))
         that.render()
@@ -271,6 +351,34 @@ admin.imageList = {
         $('#tipMsg').text(Label.getFailLabel)
       },
     })
+  },
+  renderBedFilter: function () {
+    var select = $('#imageListFilterBed')
+    if (!select.length) {
+      return
+    }
+    var current = this.filters.imageBed || ''
+    var types = this.bedTypes || []
+    var html = '<option value="">' + imageListEscapeHtml(Label.imageListFilterAllLabel || '全部') + '</option>'
+    var found = false
+    for (var i = 0; i < types.length; i++) {
+      var value = types[i].value || ''
+      if (!value) {
+        continue
+      }
+      if (value === current) {
+        found = true
+      }
+      html += '<option value="' + imageListEscapeHtml(value) + '">' +
+        imageListEscapeHtml(imageListBedTypeLabel(value)) + '</option>'
+    }
+    select.html(html)
+    if (found && current) {
+      select.val(current)
+    } else {
+      select.val('')
+      this.filters.imageBed = ''
+    }
   },
   goPage: function (page) {
     var target = parseInt(page, 10)
@@ -497,27 +605,346 @@ admin.imageList = {
       },
     })
   },
+  fixDomainChipsHtml: function (bed) {
+    var list = (this.fixDraft && this.fixDraft[bed]) ? this.fixDraft[bed] : []
+    if (!list.length) {
+      return '<span class="image-list-domain-empty">—</span>'
+    }
+    var html = ''
+    for (var i = 0; i < list.length; i++) {
+      html += '<span class="image-list-domain-tag"><span>' + imageListEscapeHtml(list[i]) + '</span>' +
+        '<button type="button" title="删除" onclick="admin.imageList.removeFixDomain(\'' + bed + '\',' + i + ')">&times;</button></span>'
+    }
+    return html
+  },
+  fixDomainRowHtml: function (bed, labelKey, defaultLabel) {
+    return '<div class="image-list-modal__row">' +
+      '<div class="image-list-modal__label">' + imageListEscapeHtml(Label[labelKey] || defaultLabel) + '</div>' +
+      '<div class="image-list-domain-tags">' + this.fixDomainChipsHtml(bed) + '</div>' +
+      '<div class="image-list-domain-add">' +
+      '<input type="text" id="imageListFixInput_' + bed + '" placeholder="' +
+      imageListEscapeHtml(Label.imageListFixDomainPlaceholderLabel || '') +
+      '" onkeydown="if(event.keyCode===13){admin.imageList.addFixDomain(\'' + bed + '\');return false;}"/>' +
+      '<button type="button" onclick="admin.imageList.addFixDomain(\'' + bed + '\')">' +
+      imageListEscapeHtml(Label.imageListFixAddDomainLabel || '添加') + '</button>' +
+      '</div></div>'
+  },
+  openFixDialog: function () {
+    var domains = this.domains || {}
+    var local = (domains.local || []).slice()
+    if (!local.length) {
+      var defaultDomain = this.defaultLocalDomain || window.location.hostname || ''
+      if (defaultDomain) {
+        local.push(defaultDomain)
+      }
+    }
+    var ld246 = (domains.ld246 || []).slice()
+    if (!ld246.length) {
+      ld246.push('b3logfile.com')
+    }
+    this.fixDraft = {
+      local: local,
+      ld246: ld246,
+    }
+    this.renderFixModal()
+  },
+  renderFixModal: function () {
+    this.closeFixDialog()
+    var html = '<div class="image-list-modal__mask" id="imageListFixModal">' +
+      '<div class="image-list-modal image-list-modal--fix" role="dialog" aria-modal="true" aria-label="' +
+      imageListEscapeHtml(Label.imageListFixTitleLabel || '一键修正图床分类') + '">' +
+      '<div class="image-list-modal__title">' +
+      imageListEscapeHtml(Label.imageListFixTitleLabel || '一键修正图床分类') + '</div>' +
+      this.fixDomainRowHtml('local', 'imageListFixLocalDomainsLabel', '本地图床域名') +
+      this.fixDomainRowHtml('ld246', 'imageListFixCloudDomainsLabel', '链滴图床域名') +
+      '<p class="image-list-modal__tip">' +
+      imageListEscapeHtml(Label.imageListFixTipLabel || '按域名重新归类图片：匹配本地域名归为本地图床，匹配链滴域名归为链滴图床，未匹配的归为「其他」（云图床）。') +
+      '</p>' +
+      '<div class="image-list-modal__actions">' +
+      '<button type="button" onclick="admin.imageList.confirmFixDialog()">' +
+      imageListEscapeHtml(Label.imageListFixConfirmLabel || '开始修正') + '</button>' +
+      '<button type="button" onclick="admin.imageList.closeFixDialog()">' +
+      imageListEscapeHtml(Label.imageListFixCancelLabel || '取消') + '</button>' +
+      '</div></div></div>'
+    $('body').append(html)
+    $('#imageListFixModal').on('click', function (e) {
+      if (e.target === this) {
+        admin.imageList.closeFixDialog()
+      }
+    })
+  },
+  closeFixDialog: function () {
+    $('#imageListFixModal').remove()
+  },
+  addFixDomain: function (bed) {
+    if (!this.fixDraft) {
+      return
+    }
+    var input = $('#imageListFixInput_' + bed)
+    var domain = imageListNormalizeDomain(input.val())
+    if (!domain) {
+      input.focus()
+      return
+    }
+    var list = this.fixDraft[bed] || []
+    var exists = false
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] === domain) {
+        exists = true
+        break
+      }
+    }
+    if (!exists) {
+      list.push(domain)
+    }
+    this.fixDraft[bed] = list
+    this.renderFixModal()
+  },
+  removeFixDomain: function (bed, index) {
+    if (!this.fixDraft) {
+      return
+    }
+    var list = this.fixDraft[bed] || []
+    if (index >= 0 && index < list.length) {
+      list.splice(index, 1)
+    }
+    this.fixDraft[bed] = list
+    this.renderFixModal()
+  },
+  confirmFixDialog: function () {
+    if (!this.fixDraft) {
+      return
+    }
+    var local = (this.fixDraft.local || []).slice()
+    var ld246 = (this.fixDraft.ld246 || []).slice()
+    if (!local.length) {
+      $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(
+        Label.imageListFixNoDomainLabel || '请至少填写一个本地图床域名'))
+      return
+    }
+    var that = this
+    $('#loadMsg').text(Label.loadingLabel)
+    $.ajax({
+      url: Label.servePath + '/console/image-list',
+      type: 'PUT',
+      cache: false,
+      data: JSON.stringify({
+        'action': 'fixImages',
+        'domains': {
+          'local': local,
+          'ld246': ld246,
+        },
+      }),
+      success: function (result) {
+        $('#loadMsg').text('')
+        if (0 !== result.code) {
+          $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(result.msg || Label.getFailLabel))
+          return
+        }
+        that.closeFixDialog()
+        if (result.domains) {
+          that.domains = result.domains
+        }
+        var msg = (Label.imageListFixResultLabel ||
+          '修正完成：共 {total} 条，修改 {changed} 条（本地 URL {local}，链滴 URL {ld246}，其他 URL {other}）').
+          replace('{total}', result.total || 0).
+          replace('{changed}', result.changed || 0).
+          replace('{local}', result.localURLs || 0).
+          replace('{ld246}', result.ld246URLs || 0).
+          replace('{other}', result.otherURLs || 0)
+        $('#tipMsg').text(msg)
+        that.getImages()
+      },
+      error: function () {
+        $('#loadMsg').text('')
+        $('#tipMsg').text(Label.getFailLabel)
+      },
+    })
+  },
+  taskTitle: function (task) {
+    if ('local' === task.target) {
+      return Label.imageListSwitchToLocalLabel || '一键切换到本地图床'
+    }
+    if ('other' === task.target) {
+      return Label.imageListSwitchToOtherLabel || '一键切换到其他图床'
+    }
+    return Label.imageListSwitchToCloudLabel || '一键切换到链滴图床'
+  },
+  buildTaskSummary: function (task) {
+    var text = Label.imageListTaskSummaryLabel || '处理 {processed} 张，跳过 {skipped} 张，失败 {failed} 张'
+    return text.replace('{processed}', task.processed || 0).
+      replace('{skipped}', task.skipped || 0).
+      replace('{failed}', task.failed || 0)
+  },
+  loadTasks: function () {
+    var that = this
+    $.ajax({
+      url: Label.servePath + '/console/image-list/tasks',
+      type: 'GET',
+      cache: false,
+      success: function (result) {
+        if (!result || 0 !== result.code) {
+          return
+        }
+        that.handleTasks(result.tasks || [])
+      },
+    })
+  },
+  handleTasks: function (tasks) {
+    var that = this
+    var states = this.taskStates || {}
+    var nowRunning = false
+    for (var i = 0; i < tasks.length; i++) {
+      var task = tasks[i]
+      var id = task.id || ''
+      if (!id) {
+        continue
+      }
+      var prev = states[id]
+      var isRunning = 'running' === task.status
+      if (isRunning) {
+        nowRunning = true
+      }
+      var shouldNotify = false
+      if (!isRunning && !this.notifiedTaskIds[id]) {
+        if ('running' === prev || this.pendingTaskIds[id]) {
+          shouldNotify = true
+          this.notifiedTaskIds[id] = true
+          delete this.pendingTaskIds[id]
+        }
+      }
+      states[id] = task.status || ''
+      if (shouldNotify) {
+        if ('success' === task.status) {
+          $('#tipMsg').text(task.message || this.buildTaskSummary(task))
+        } else {
+          var errMsg = task.message || Label.getFailLabel || '失败'
+          if (task.errors && task.errors.length) {
+            errMsg += '：' + task.errors[0]
+          }
+          $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(errMsg))
+        }
+        that.getImages()
+      }
+    }
+    this.taskStates = states
+    this.tasks = tasks
+    this.renderTaskStatus()
+    if (nowRunning) {
+      if (!this.taskTimer) {
+        this.taskTimer = setInterval(function () {
+          that.loadTasks()
+        }, 1000)
+      }
+    } else if (this.taskTimer) {
+      clearInterval(this.taskTimer)
+      this.taskTimer = null
+    }
+  },
+  hasOtherBed: function () {
+    var types = this.bedTypes || []
+    for (var i = 0; i < types.length; i++) {
+      if ('other' === types[i].value && (types[i].count || 0) > 0) {
+        return true
+      }
+    }
+    return false
+  },
+  imageHasOtherBed: function (img) {
+    var lines = String((img && img.cloudURLs) || '').split('\n')
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i].trim()
+      if (!line) {
+        continue
+      }
+      var sep = line.indexOf('|')
+      if (sep < 0) {
+        continue
+      }
+      if ('其他' === imageListCloudTag(line.substring(0, sep))) {
+        return true
+      }
+    }
+    return false
+  },
+  updateSwitchButtons: function (running) {
+    var hasOther = this.hasOtherBed()
+    $('#imageListSwitchOtherBtn').toggle(hasOther)
+    $('#imageListSwitchLocalBtn, #imageListSwitchCloudBtn, #imageListSwitchOtherBtn').prop('disabled', !!running)
+  },
+  renderTaskStatus: function () {
+    var box = $('#imageListTaskStatus')
+    if (!box.length) {
+      return
+    }
+    var tasks = this.tasks || []
+    if (!tasks.length) {
+      box.hide().empty()
+      this.isTaskRunning = false
+      this.updateSwitchButtons(false)
+      return
+    }
+    var task = tasks[0]
+    var runningAny = false
+    for (var i = 0; i < tasks.length; i++) {
+      if ('running' === tasks[i].status) {
+        task = tasks[i]
+      }
+      if ('running' === tasks[i].status) {
+        runningAny = true
+      }
+    }
+    var statusText = Label.imageListTaskFailedLabel || '失败'
+    if ('running' === task.status) {
+      statusText = Label.imageListTaskRunningLabel || '运行中'
+    } else if ('success' === task.status) {
+      statusText = Label.imageListTaskSuccessLabel || '已完成'
+    }
+    var detail = task.message || this.buildTaskSummary(task)
+    if ('running' === task.status && !task.message) {
+      detail = this.buildTaskSummary(task)
+    }
+    var html = '<span class="image-list__task-label">' + imageListEscapeHtml(Label.imageListTaskStatusLabel || '异步任务') + '：</span>' +
+      '<span class="image-list__task-title">' + imageListEscapeHtml(this.taskTitle(task)) + '</span>' +
+      '<span class="image-list__task-state image-list__task-state--' + imageListEscapeHtml(task.status || '') + '">' +
+      imageListEscapeHtml(statusText) + '</span>' +
+      '<span class="image-list__task-detail">' + imageListEscapeHtml(detail) + '</span>'
+    box.html(html).show()
+    this.isTaskRunning = runningAny
+    this.updateSwitchButtons(runningAny)
+  },
   switchTargetBed: function (img) {
     var localURL = img.localURL || ''
     var cloudURLs = img.cloudURLs || ''
     var usedURL = img.usedURL || ''
-    var lines = cloudURLs.split('\n')
-    var usedCloud = false
-    for (var i = 0; i < lines.length; i++) {
-      var sep = lines[i].indexOf('|')
-      var url = (sep >= 0 ? lines[i].substring(sep + 1) : lines[i]).trim()
-      if (url && url === usedURL) {
-        usedCloud = true
-        break
+    var lines = cloudURLs ? cloudURLs.split('\n') : []
+    var currentBed = ''
+    if (usedURL && localURL && usedURL === localURL) {
+      currentBed = 'local'
+    }
+    if (!currentBed && usedURL) {
+      for (var i = 0; i < lines.length; i++) {
+        var sep = lines[i].indexOf('|')
+        var label = imageListCloudTag(sep >= 0 ? lines[i].substring(0, sep) : '')
+        var url = (sep >= 0 ? lines[i].substring(sep + 1) : lines[i]).trim()
+        if (url && url === usedURL) {
+          currentBed = '其他' === label ? 'other' : 'ld246'
+          break
+        }
       }
     }
-    var currentBed = 'local'
-    if (usedCloud) {
-      currentBed = 'ld246'
-    } else if (!usedURL && !localURL && cloudURLs) {
-      currentBed = 'ld246'
+    if (!currentBed) {
+      if (localURL) {
+        currentBed = 'local'
+      } else if (lines.length) {
+        var firstSep = lines[0].indexOf('|')
+        var firstLabel = imageListCloudTag(firstSep >= 0 ? lines[0].substring(0, firstSep) : '')
+        currentBed = '其他' === firstLabel ? 'other' : 'ld246'
+      } else {
+        currentBed = 'local'
+      }
     }
-    return 'local' === currentBed ? 'ld246' : 'local'
+    return 'ld246' === currentBed ? 'local' : 'ld246'
   },
   openSwitchDialog: function (oId) {
     var img = null
@@ -532,6 +959,7 @@ admin.imageList = {
     }
     this.closeSwitchDialog()
     var hasArticle = !!img.articleId
+    var hasOther = this.imageHasOtherBed(img)
     var defaultTarget = this.switchTargetBed(img)
     var html = '<div class="image-list-modal__mask" id="imageListSwitchModal" data-oid="' + imageListEscapeHtml(oId) + '">' +
       '<div class="image-list-modal" role="dialog" aria-modal="true" aria-label="' +
@@ -544,7 +972,10 @@ admin.imageList = {
       imageListEscapeHtml(Label.imageListSwitchLocalLabel || '本地图床') + '</label>' +
       '<label class="image-list-modal__option"><input type="radio" name="imageListSwitchTarget" value="ld246"' +
       ('ld246' === defaultTarget ? ' checked' : '') + '>' +
-      imageListEscapeHtml(Label.imageListSwitchCloudLabel || '链滴图床') + '</label></div>' +
+      imageListEscapeHtml(Label.imageListSwitchCloudLabel || '链滴图床') + '</label>' +
+      (hasOther ? '<label class="image-list-modal__option"><input type="radio" name="imageListSwitchTarget" value="other"' +
+        ('other' === defaultTarget ? ' checked' : '') + '>' +
+        imageListEscapeHtml(Label.imageListSwitchOtherLabel || '其他图床') + '</label>' : '') + '</div>' +
       '<div class="image-list-modal__row"><div class="image-list-modal__label">' +
       imageListEscapeHtml(Label.imageListSwitchScopeLabel || '切换范围') + '</div>' +
       '<label class="image-list-modal__option"><input type="radio" name="imageListSwitchScope" value="single" checked>' +
@@ -583,7 +1014,9 @@ admin.imageList = {
     var scope = scopeInput.length && !scopeInput.prop('disabled') ? scopeInput.val() : 'single'
     this.closeSwitchDialog()
     var that = this
-    var bedName = 'ld246' === target ? '链滴图床' : '本地图床'
+    var bedName = 'local' === target ? (Label.imageListSwitchLocalLabel || '本地图床') :
+      ('other' === target ? (Label.imageListSwitchOtherLabel || '其他图床') :
+        (Label.imageListSwitchCloudLabel || '链滴图床'))
     $('#loadMsg').text(Label.loadingLabel)
     $.ajax({
       url: Label.servePath + '/console/image-list',
@@ -599,6 +1032,9 @@ admin.imageList = {
         var msg = '已切换 ' + (result.processed || 0) + ' 张图片到' + bedName
         if (result.failed) {
           msg += '，失败 ' + result.failed + ' 张'
+          if (result.errors && result.errors.length) {
+            msg += '：' + result.errors[0]
+          }
         }
         $('#tipMsg').text(msg)
         that.getImages()
@@ -610,10 +1046,13 @@ admin.imageList = {
     })
   },
   switchAll: function (target) {
-    var name = 'ld246' === target ? '链滴图床' : '本地图床'
+    var name = 'local' === target ? (Label.imageListSwitchLocalLabel || '本地图床') :
+      ('other' === target ? (Label.imageListSwitchOtherLabel || '其他图床') :
+        (Label.imageListSwitchCloudLabel || '链滴图床'))
     if (!confirm('确定把所有关联文章的图片切换到' + name + '吗？\n将修改文章中的图片链接，缺失的图片会自动上传或下载，未关联文章的图片不处理。')) {
       return
     }
+    var that = this
     $('#loadMsg').text(Label.loadingLabel)
     $.ajax({
       url: Label.servePath + '/console/image-list',
@@ -622,18 +1061,18 @@ admin.imageList = {
       data: JSON.stringify({'action': 'switchAll', 'target': target}),
       success: function (result) {
         $('#loadMsg').text('')
-        $('#tipMsg').text(result.msg || ('已切换到' + name + '：处理 ' + result.processed + ' 张，跳过 ' +
-          result.skipped + ' 张，失败 ' + result.failed + ' 张'))
         if (0 !== result.code) {
+          $('#tipMsg').empty().append($('<span class="upload-tip-error"></span>').text(result.msg || Label.getFailLabel))
           return
         }
-        try {
-          sessionStorage.setItem('imageListFlash', $('#tipMsg').text())
-        } catch (e) {
+        $('#tipMsg').text(result.msg || Label.imageListTaskStartedLabel || '切换任务已开始')
+        if (result.task && result.task.id) {
+          that.pendingTaskIds[result.task.id] = true
+          that.taskStates[result.task.id] = result.task.status || 'running'
+          that.tasks = [result.task].concat(that.tasks || [])
+          that.renderTaskStatus()
         }
-        setTimeout(function () {
-          window.location.reload()
-        }, 500)
+        that.loadTasks()
       },
       error: function () {
         $('#loadMsg').text('')

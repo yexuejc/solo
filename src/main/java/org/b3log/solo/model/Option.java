@@ -314,6 +314,11 @@ public final class Option {
      */
     public static final String ID_C_LOCAL_IMAGE_PATH_RULE = "localImagePathRule";
 
+    /**
+     * Key of image bed domain rules JSON for one-click correction.
+     */
+    public static final String ID_C_IMAGE_BED_DOMAINS = "imageBedDomains";
+
     // Category constants
     /**
      * Category - Preference.

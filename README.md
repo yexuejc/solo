@@ -283,6 +283,7 @@ proxy_set_header  X-Real-IP $remote_addr;
 * [Solo 4.6.0 更新说明：图片管理与本地/云图床切换](docs/v4.6.0.md)
 * [Solo 4.6.1 更新说明：旧文章图片自动迁移到图片管理](docs/v4.6.1.md)
 * [Solo 4.6.2 更新说明：前端依赖安全更新](docs/v4.6.2.md)
+* [Solo 4.6.3 更新说明：图片管理一键修正、异步切换与其他图床](docs/v4.6.3.md)
 
 ## 🏘️ 社区
 
