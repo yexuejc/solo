@@ -43,7 +43,16 @@
     <include path="/js/**/*.svg"/>
     <include path="/js/**/*.ttf"/>
     <include path="/js/**/*.woff"/>
+    <include path="/js/**/*.woff2"/>
     <include path="/js/**/*.json"/>
+    <include path="/js/**.moc"/>
+    <include path="/js/**/*.moc"/>
+    <include path="/js/**.mtn"/>
+    <include path="/js/**/*.mtn"/>
+    <include path="/js/**.ogg"/>
+    <include path="/js/**/*.ogg"/>
+    <include path="/js/**.mp4"/>
+    <include path="/js/**/*.mp4"/>
 
     <include path="/skins/**.css"/>
     <include path="/skins/**/*.css"/>

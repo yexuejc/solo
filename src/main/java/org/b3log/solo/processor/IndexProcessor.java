@@ -150,26 +150,42 @@ public class IndexProcessor {
             faviconURL = preference.optString(Option.ID_C_FAVICON_URL);
         }
 
-        try {
-            final HttpResponse response = HttpRequest.get(faviconURL).header("User-Agent", Solos.USER_AGENT).connectionTimeout(3000).timeout(7000).send();
-            if (200 == response.statusCode()) {
-                bytes = response.bodyBytes();
-            } else {
-                throw new Exception();
-            }
-            binaryRenderer.setData(bytes);
-        } catch (final Exception e) {
-            try (final InputStream resourceAsStream = IndexProcessor.class.getResourceAsStream("/images/favicon.ico")) {
-                bytes = IOUtils.toByteArray(resourceAsStream);
+        if (faviconURL.startsWith("http://") || faviconURL.startsWith("https://")) {
+            try {
+                final HttpResponse response = HttpRequest.get(faviconURL).header("User-Agent", Solos.USER_AGENT).connectionTimeout(3000).timeout(7000).send();
+                if (200 == response.statusCode()) {
+                    bytes = response.bodyBytes();
+                } else {
+                    throw new Exception("Unexpected status code [" + response.statusCode() + "]");
+                }
                 binaryRenderer.setData(bytes);
-            } catch (final Exception ex) {
-                LOGGER.log(Level.ERROR, "Loads default favicon.ico failed", e);
-                context.sendError(500);
+                FAVICON_CACHE.put(key, bytes);
                 return;
+            } catch (final Exception e) {
+                LOGGER.log(Level.WARN, "Loads favicon [" + faviconURL + "] failed, fallback to default favicon", e);
+            }
+        } else if (faviconURL.startsWith("/")) {
+            // Local resource bundled in the application, e.g. /images/icon.png
+            try (final InputStream resourceAsStream = IndexProcessor.class.getResourceAsStream(faviconURL)) {
+                if (null != resourceAsStream) {
+                    bytes = IOUtils.toByteArray(resourceAsStream);
+                    binaryRenderer.setData(bytes);
+                    FAVICON_CACHE.put(key, bytes);
+                    return;
+                }
+            } catch (final Exception e) {
+                LOGGER.log(Level.WARN, "Loads local favicon [" + faviconURL + "] failed, fallback to default favicon", e);
             }
         }
 
-        FAVICON_CACHE.put(key, bytes);
+        try (final InputStream resourceAsStream = IndexProcessor.class.getResourceAsStream("/images/favicon.ico")) {
+            bytes = IOUtils.toByteArray(resourceAsStream);
+            binaryRenderer.setData(bytes);
+            FAVICON_CACHE.put(key, bytes);
+        } catch (final Exception ex) {
+            LOGGER.log(Level.ERROR, "Loads default favicon.ico failed", ex);
+            context.sendError(500);
+        }
     }
 
     /**

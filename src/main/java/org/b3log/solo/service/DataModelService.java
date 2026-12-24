@@ -447,11 +447,16 @@ public class DataModelService {
      * @param preference the specified preference
      */
     public void fillFaviconURL(final Map<String, Object> dataModel, final JSONObject preference) {
-        if (null == preference) {
-            dataModel.put(Common.FAVICON_URL, Option.DefaultPreference.DEFAULT_FAVICON_URL);
-        } else {
-            dataModel.put(Common.FAVICON_URL, preference.optString(Option.ID_C_FAVICON_URL));
+        String faviconURL = null == preference ? Option.DefaultPreference.DEFAULT_FAVICON_URL
+                : preference.optString(Option.ID_C_FAVICON_URL);
+        if (StringUtils.isEmpty(faviconURL)) {
+            faviconURL = Option.DefaultPreference.DEFAULT_FAVICON_URL;
         }
+        // Locally bundled favicon (e.g. /images/icon.png) is expanded to an absolute URL for og:image
+        if (faviconURL.startsWith("/") && !faviconURL.startsWith("//")) {
+            faviconURL = Latkes.getStaticServePath() + faviconURL;
+        }
+        dataModel.put(Common.FAVICON_URL, faviconURL);
     }
 
     /**

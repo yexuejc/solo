@@ -1,3 +1,41 @@
+var kanbanniangModelBase = '/js/lib/kanbanniang/model/'
+var kanbanniangModelDefault = 'HyperdimensionNeptunia/neptune_santa'
+var kanbanniangModels = [
+  'HyperdimensionNeptunia/blanc_classic',
+  'HyperdimensionNeptunia/blanc_normal',
+  'HyperdimensionNeptunia/blanc_swimwear',
+  'HyperdimensionNeptunia/histoire',
+  'HyperdimensionNeptunia/nepgear',
+  'HyperdimensionNeptunia/nepgear_extra',
+  'HyperdimensionNeptunia/nepgearswim',
+  'HyperdimensionNeptunia/nepmaid',
+  'HyperdimensionNeptunia/nepnep',
+  'HyperdimensionNeptunia/nepswim',
+  'HyperdimensionNeptunia/neptune_classic',
+  'HyperdimensionNeptunia/neptune_santa',
+  'HyperdimensionNeptunia/noir',
+  'HyperdimensionNeptunia/noir_classic',
+  'HyperdimensionNeptunia/noir_santa',
+  'HyperdimensionNeptunia/noireswim',
+  'HyperdimensionNeptunia/vert_classic',
+  'HyperdimensionNeptunia/vert_normal',
+  'HyperdimensionNeptunia/vert_swimwear',
+  'KantaiCollection/murakumo',
+  'ShizukuTalk/shizuku-48',
+  'ShizukuTalk/shizuku-pajama',
+]
+var kanbanniangCurrentModel = kanbanniangModelDefault
+var kanbanniangModelURL = function (model) {
+  return Label.staticServePath + kanbanniangModelBase + model + '/index.json'
+}
+var kanbanniangRandomModelURL = function () {
+  var models = kanbanniangModels.filter(function (model) {
+    return model !== kanbanniangCurrentModel
+  })
+  kanbanniangCurrentModel = models[Math.floor(Math.random() * models.length)]
+  return kanbanniangModelURL(kanbanniangCurrentModel)
+}
+
 var soloKanbanniang = {
   clearTime: '',
   chatTimer: null,
@@ -144,7 +182,7 @@ var soloKanbanniang = {
 
     $('#soloKanbanniangChange').click(function () {
       loadlive2d('soloKanbanniang',
-        'https://ld246.com/kanbanniang/model?t=' + (new Date()).getTime(),
+        kanbanniangRandomModelURL(),
         soloKanbanniang.showMessage('我的新衣服好看嘛', 3000, true))
       soloKanbanniang.bgChange()
     })
@@ -257,8 +295,7 @@ if (navigator.userAgent.indexOf('MSIE') === -1 && $(window).width() > 720) {
       success: function () {
         soloKanbanniang.init()
 
-        loadlive2d('soloKanbanniang',
-          'https://ld246.com/kanbanniang/model?t=' + (new Date()).getTime())
+        loadlive2d('soloKanbanniang', kanbanniangModelURL(kanbanniangCurrentModel))
       },
     })
   })
