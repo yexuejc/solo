@@ -279,6 +279,7 @@ proxy_set_header  X-Real-IP $remote_addr;
 * [Solo 皮肤开发指南](https://ld246.com/article/1493814851007)
 * [插件开发](https://docs.google.com/document/pub?id=15H7Q3EBo-44v61Xp_epiYY7vK_gPJLkQaT7T1gkE64w&pli=1)
 * [Solo 4.5.0 更新说明：本地账号登录、本地图床、Docker 部署与升级](docs/v4.5.0.md)
+* [Solo 4.5.1 更新说明：静态资源内嵌，部署不再依赖外部 CDN](docs/v4.5.1.md)
 
 ## 🏘️ 社区
 

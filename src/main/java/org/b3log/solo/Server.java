@@ -66,7 +66,7 @@ public final class Server extends BaseServer {
     /**
      * Solo version.
      */
-    public static final String VERSION = "4.5.0";
+    public static final String VERSION = "4.5.1";
 
     /**
      * In-Memory tail logger writer.
