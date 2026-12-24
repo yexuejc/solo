@@ -168,6 +168,12 @@ public class ArticleMgmtService {
     private OptionMgmtService optionMgmtService;
 
     /**
+     * Image info management service.
+     */
+    @Inject
+    private ImageInfoMgmtService imageInfoMgmtService;
+
+    /**
      * Refreshes GitHub repos. 同步拉取 GitHub 仓库 https://github.com/b3log/solo/issues/12514
      */
     public void refreshGitHub() {
@@ -441,6 +447,7 @@ public class ArticleMgmtService {
 
             transaction.commit();
 
+            imageInfoMgmtService.syncArticleImages(articleId, article.optString(ARTICLE_CONTENT));
             Statics.clear();
         } catch (final ServiceException e) {
             if (transaction.isActive()) {
@@ -530,6 +537,7 @@ public class ArticleMgmtService {
             articleRepository.add(article);
             transaction.commit();
 
+            imageInfoMgmtService.syncArticleImages(ret, article.optString(ARTICLE_CONTENT));
             Statics.clear();
 
             article.put(Common.POST_TO_COMMUNITY, postToCommunity);
@@ -563,6 +571,7 @@ public class ArticleMgmtService {
             articleRepository.remove(articleId);
             transaction.commit();
 
+            imageInfoMgmtService.detachArticle(articleId);
             Statics.clear();
         } catch (final Exception e) {
             if (transaction.isActive()) {

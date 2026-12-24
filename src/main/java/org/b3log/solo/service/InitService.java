@@ -36,6 +36,7 @@ import org.b3log.solo.Server;
 import org.b3log.solo.model.*;
 import org.b3log.solo.model.Option.DefaultPreference;
 import org.b3log.solo.repository.*;
+import org.b3log.solo.util.ImageInfoTable;
 import org.b3log.solo.util.Images;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -172,10 +173,18 @@ public class InitService {
             final boolean optionTableExist = JdbcRepositories.existTable(tablePrefix + Option.OPTION);
             if (userTableExist && optionTableExist) {
                 ensureUserPasswordHashColumn(chk, tablePrefix + User.USER);
+                ImageInfoTable.ensureTable(chk, tablePrefix + ImageInfo.IMAGE_INFO);
                 return;
             }
         } catch (final Exception e) {
             LOGGER.log(Level.ERROR, "Check tables failed, please make sure database existed and database configuration [jdbc.*] in local.props is correct [msg=" + e.getMessage() + "]");
+            System.exit(-1);
+        }
+
+        try (final Connection chk = Connections.getConnection()) {
+            ImageInfoTable.ensureTable(chk, Latkes.getLocalProperty("jdbc.tablePrefix") + "_" + ImageInfo.IMAGE_INFO);
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Creates image info table failed", e);
             System.exit(-1);
         }
 
