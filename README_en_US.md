@@ -275,6 +275,7 @@ Otherwise, "Latke configuration error" or abnormal style may appear on the acces
 * [Solo 4.5.0 release notes: local login, local image bed, Docker deployment and upgrade](docs/v4.5.0.md)
 * [Solo 4.5.1 release notes: bundled static resources, no external CDN dependency](docs/v4.5.1.md)
 * [Solo 4.6.0 release notes: image management and local/cloud image bed switching](docs/v4.6.0.md)
+* [Solo 4.6.1 release notes: migrate images referenced by existing articles into image management](docs/v4.6.1.md)
 
 ## 🏘️ Community
 
