@@ -18,9 +18,12 @@
         <input type="file" id="imageListUploadInput" accept="image/*" multiple="multiple" style="display:none" onchange="admin.imageList.uploadFiles(this.files)"/>
         <button type="button" onclick="admin.imageList.getImages()">${imageListRefreshLabel}</button>
         <button type="button" onclick="admin.imageList.checkUsage()">${imageListCheckUsageLabel}</button>
-        <button type="button" onclick="admin.imageList.switchAll('local')">${imageListSwitchToLocalLabel}</button>
-        <button type="button" onclick="admin.imageList.switchAll('ld246')">${imageListSwitchToCloudLabel}</button>
+        <button type="button" onclick="admin.imageList.openFixDialog()">${imageListFixLabel}</button>
+        <button type="button" id="imageListSwitchLocalBtn" onclick="admin.imageList.switchAll('local')">${imageListSwitchToLocalLabel}</button>
+        <button type="button" id="imageListSwitchCloudBtn" onclick="admin.imageList.switchAll('ld246')">${imageListSwitchToCloudLabel}</button>
+        <button type="button" id="imageListSwitchOtherBtn" style="display:none" onclick="admin.imageList.switchAll('other')">${imageListSwitchToOtherLabel}</button>
     </div>
+    <div class="image-list__task" id="imageListTaskStatus" style="display:none"></div>
     <div class="image-list__filters">
         <label class="image-list__filter">${imageListFilterBedLabel}
             <select id="imageListFilterBed" onchange="admin.imageList.applyFilters()">
@@ -34,6 +37,8 @@
                 <option value="">${imageListFilterAllLabel}</option>
                 <option value="used">${imageListUsedLabel}</option>
                 <option value="unused">${imageListUnusedLabel}</option>
+                <option value="local_only">${imageListOnlyLocalLabel}</option>
+                <option value="cloud_only">${imageListOnlyCloudLabel}</option>
             </select>
         </label>
         <label class="image-list__filter">${imageListFilterArticleIdLabel}

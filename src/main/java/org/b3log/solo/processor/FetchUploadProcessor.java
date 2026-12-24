@@ -24,6 +24,7 @@ import org.b3log.latke.http.RequestContext;
 import org.b3log.latke.ioc.Singleton;
 import org.b3log.latke.util.Strings;
 import org.b3log.solo.model.Common;
+import org.b3log.solo.util.ImageFetcher;
 import org.b3log.solo.util.Images;
 import org.b3log.solo.util.Solos;
 import org.json.JSONObject;
@@ -79,19 +80,12 @@ public class FetchUploadProcessor {
         byte[] bytes;
         String contentType;
         try {
-            final HttpRequest req = HttpRequest.get(originalURL).header("User-Agent", Solos.USER_AGENT);
-            final HttpResponse res = req.connectionTimeout(3000).timeout(5000).send();
-            res.close();
-            if (200 != res.statusCode()) {
-                result.put(Keys.MSG, "Fetch upload return status code is [" + res.statusCode() + "]");
-                return;
-            }
-
-            bytes = res.bodyBytes();
-            contentType = res.contentType();
+            final ImageFetcher.ImageResult fetched = ImageFetcher.fetchImage(originalURL);
+            bytes = fetched.getBytes();
+            contentType = fetched.getContentType();
         } catch (final Exception e) {
             LOGGER.log(Level.ERROR, "Fetch file [url=" + originalURL + "] failed", e);
-            result.put(Keys.MSG, "Fetch file [url=" + originalURL + "] failed");
+            result.put(Keys.MSG, "Fetch file [url=" + originalURL + "] failed: " + e.getMessage());
             return;
         }
 

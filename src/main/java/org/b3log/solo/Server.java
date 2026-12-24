@@ -66,7 +66,7 @@ public final class Server extends BaseServer {
     /**
      * Solo version.
      */
-    public static final String VERSION = "4.6.2";
+    public static final String VERSION = "4.6.3";
 
     /**
      * In-Memory tail logger writer.
@@ -627,6 +627,7 @@ public final class Server extends BaseServer {
         final Dispatcher.RouterGroup imageListConsoleGroup = Dispatcher.group();
         imageListConsoleGroup.middlewares(consoleAdminAuthMidware::handle);
         imageListConsoleGroup.get("/console/image-list", imageListConsole::getImages).
+                get("/console/image-list/tasks", imageListConsole::getImageTasks).
                 put("/console/image-list", imageListConsole::updateImages).
                 post("/console/image-list/upload", imageListConsole::uploadImages);
 

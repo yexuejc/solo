@@ -24,6 +24,7 @@ import org.b3log.latke.model.User;
 import org.b3log.latke.service.LangPropsService;
 import org.b3log.solo.model.Option;
 import org.b3log.solo.model.UserExt;
+import org.b3log.solo.processor.LocalUploadProcessor;
 import org.b3log.solo.service.OptionMgmtService;
 import org.b3log.solo.service.OptionQueryService;
 import org.b3log.solo.service.UserMgmtService;
@@ -235,6 +236,7 @@ public class ImageBedConsole {
         saveOption(Option.ID_C_LOCAL_IMAGE_MAX_SIZE, String.valueOf(maxSize));
         saveOption(Option.ID_C_LOCAL_IMAGE_PATH_RULE, pathRule);
         saveOption(Option.ID_C_LOCAL_IMAGE_URL_PREFIX, urlPrefix);
+        LocalUploadProcessor.resetLocalURLPathCache();
         Statics.clear();
 
         ret.put(Keys.CODE, StatusCodes.SUCC);

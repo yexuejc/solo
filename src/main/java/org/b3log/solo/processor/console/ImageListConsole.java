@@ -16,6 +16,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.b3log.latke.Keys;
+import org.b3log.latke.Latkes;
 import org.b3log.latke.http.FileUpload;
 import org.b3log.latke.http.Request;
 import org.b3log.latke.http.RequestContext;
@@ -26,6 +27,7 @@ import org.b3log.solo.model.Article;
 import org.b3log.solo.model.ImageInfo;
 import org.b3log.solo.repository.ArticleRepository;
 import org.b3log.solo.service.ImageInfoMgmtService;
+import org.b3log.solo.service.ImageTaskService;
 import org.b3log.solo.util.Solos;
 import org.b3log.solo.util.StatusCodes;
 import org.json.JSONArray;
@@ -53,6 +55,12 @@ public class ImageListConsole {
      */
     @Inject
     private ImageInfoMgmtService imageInfoMgmtService;
+
+    /**
+     * Image task service.
+     */
+    @Inject
+    private ImageTaskService imageTaskService;
 
     /**
      * Article repository.
@@ -114,6 +122,10 @@ public class ImageListConsole {
             ret.put("total", queryResult.optLong("total", 0L));
             ret.put("pageCount", queryResult.optInt("pageCount", 1));
             ret.put("imageBed", Solos.getImageBed());
+            ret.put("bedTypes", queryResult.optJSONArray("bedTypes"));
+            final String defaultLocalDomain = getDefaultLocalDomain(context);
+            ret.put("defaultLocalDomain", defaultLocalDomain);
+            ret.put("imageBedDomains", imageInfoMgmtService.getImageBedDomains(defaultLocalDomain));
         } catch (final Exception e) {
             LOGGER.log(Level.ERROR, "Gets image list failed", e);
             ret.put(Keys.CODE, StatusCodes.ERR);
@@ -144,8 +156,19 @@ public class ImageListConsole {
                 return;
             }
             if ("switchAll".equals(action)) {
-                final JSONObject result = imageInfoMgmtService.switchAll(
-                        StringUtils.trim(requestJSON.optString("target", "")), Solos.getCurrentUser(context));
+                final JSONObject result = imageTaskService.startSwitchAll(
+                        StringUtils.trim(requestJSON.optString("target", "")),
+                        Solos.getCurrentUser(context),
+                        Latkes.getServerScheme(),
+                        Latkes.getServerHost(),
+                        Latkes.getServerPort());
+                ret.put(Keys.CODE, result.optBoolean("succ", false) ? StatusCodes.SUCC : StatusCodes.ERR);
+                copyInto(ret, result);
+                return;
+            }
+            if ("fixImages".equals(action)) {
+                final JSONObject domains = requestJSON.optJSONObject("domains");
+                final JSONObject result = imageInfoMgmtService.fixImages(domains, getDefaultLocalDomain(context));
                 ret.put(Keys.CODE, result.optBoolean("succ", false) ? StatusCodes.SUCC : StatusCodes.ERR);
                 copyInto(ret, result);
                 return;
@@ -186,6 +209,27 @@ public class ImageListConsole {
             LOGGER.log(Level.ERROR, "Updates images failed", e);
             ret.put(Keys.CODE, StatusCodes.ERR);
             ret.put(Keys.MSG, "操作失败");
+        }
+    }
+
+    /**
+     * Gets recent asynchronous image tasks.
+     *
+     * @param context the specified context
+     */
+    public void getImageTasks(final RequestContext context) {
+        final JsonRenderer renderer = new JsonRenderer();
+        context.setRenderer(renderer);
+        final JSONObject ret = new JSONObject();
+        renderer.setJSONObject(ret);
+        try {
+            final JSONObject result = imageTaskService.getTasks();
+            ret.put(Keys.CODE, StatusCodes.SUCC);
+            copyInto(ret, result);
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Gets image tasks failed", e);
+            ret.put(Keys.CODE, StatusCodes.ERR);
+            ret.put(Keys.MSG, "获取任务状态失败");
         }
     }
 
@@ -234,6 +278,27 @@ public class ImageListConsole {
         } catch (final Exception e) {
             return defaultValue;
         }
+    }
+
+    private static String getDefaultLocalDomain(final RequestContext context) {
+        String host = context.header("Host");
+        if (StringUtils.isBlank(host)) {
+            host = Latkes.getServerHost();
+        }
+        host = StringUtils.trim(StringUtils.lowerCase(host));
+        if (StringUtils.isNotBlank(host)) {
+            if (host.startsWith("[")) {
+                final int end = host.indexOf(']');
+                if (end > 0) {
+                    return host.substring(1, end);
+                }
+            }
+            final int colonIdx = host.indexOf(':');
+            if (colonIdx >= 0) {
+                host = host.substring(0, colonIdx);
+            }
+        }
+        return StringUtils.defaultIfBlank(host, "localhost");
     }
 
     private static void copyInto(final JSONObject target, final JSONObject source) {

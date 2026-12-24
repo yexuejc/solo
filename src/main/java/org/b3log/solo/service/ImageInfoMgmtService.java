@@ -35,11 +35,13 @@ import org.b3log.solo.model.UserExt;
 import org.b3log.solo.processor.LocalUploadProcessor;
 import org.b3log.solo.repository.ArticleRepository;
 import org.b3log.solo.repository.ImageInfoRepository;
+import org.b3log.solo.util.ImageFetcher;
 import org.b3log.solo.util.Solos;
 import org.b3log.solo.util.Statics;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -55,6 +57,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.function.Consumer;
 
 /**
  * Image info management: records uploaded images, syncs article usage, uploads to cloud image bed,
@@ -86,6 +89,16 @@ public class ImageInfoMgmtService {
     private static final String CLOUD_LABEL_LD246 = "链滴";
 
     /**
+     * Label of unmatched cloud image URLs.
+     */
+    private static final String CLOUD_LABEL_OTHER = "其他";
+
+    /**
+     * Default domain of the LianDi cloud image bed.
+     */
+    private static final String DEFAULT_CLOUD_DOMAIN = "b3logfile.com";
+
+    /**
      * Image info repository.
      */
     @Inject
@@ -102,6 +115,12 @@ public class ImageInfoMgmtService {
      */
     @Inject
     private OptionMgmtService optionMgmtService;
+
+    /**
+     * Option query service.
+     */
+    @Inject
+    private OptionQueryService optionQueryService;
 
     /**
      * Gets all image info records ordered by auto increment ID descending.
@@ -123,11 +142,11 @@ public class ImageInfoMgmtService {
      *
      * @param requestedPage     the requested page number, starts from 1
      * @param requestedPageSize the requested page size
-     * @param imageBed          the image bed filter: local, ld246 or empty for all
-     * @param status            the usage status filter: used, unused or empty for all
+     * @param imageBed          the image bed type filter: local, ld246, other, cloud:&lt;label&gt; or empty for all
+     * @param status            the usage status filter: used, unused, local_only, cloud_only or empty for all
      * @param articleId         the article ID keyword filter
      * @param sort              the sort key: id_desc, id_asc, uploadTime_desc, uploadTime_asc
-     * @return query result with images, page, pageSize, total and pageCount
+     * @return query result with images, page, pageSize, total, pageCount and bedTypes
      */
     public JSONObject queryImages(final int requestedPage, final int requestedPageSize,
                                   final String imageBed, final String status, final String articleId, final String sort) {
@@ -137,12 +156,12 @@ public class ImageInfoMgmtService {
         final String articleKeyword = StringUtils.trim(articleId);
         final String sortKey = StringUtils.defaultIfBlank(StringUtils.lowerCase(StringUtils.trim(sort)), "id_desc");
 
+        final List<JSONObject> all = getAll();
         final List<JSONObject> filtered = new ArrayList<>();
-        for (final JSONObject image : getAll()) {
-            if ("local".equals(bedFilter) && StringUtils.isBlank(image.optString(ImageInfo.LOCAL_URL))) {
-                continue;
-            }
-            if ("ld246".equals(bedFilter) && StringUtils.isBlank(image.optString(ImageInfo.CLOUD_URLS))) {
+        for (final JSONObject image : all) {
+            final boolean hasLocal = StringUtils.isNotBlank(image.optString(ImageInfo.LOCAL_URL));
+            final boolean hasCloud = !parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS)).isEmpty();
+            if (StringUtils.isNotBlank(bedFilter) && !matchesBedFilter(image, bedFilter, hasLocal)) {
                 continue;
             }
             final boolean used = image.optBoolean(ImageInfo.USED, false);
@@ -150,6 +169,12 @@ public class ImageInfoMgmtService {
                 continue;
             }
             if ("unused".equals(statusFilter) && used) {
+                continue;
+            }
+            if ("local_only".equals(statusFilter) && !(hasLocal && !hasCloud)) {
+                continue;
+            }
+            if ("cloud_only".equals(statusFilter) && !(!hasLocal && hasCloud)) {
                 continue;
             }
             if (StringUtils.isNotBlank(articleKeyword) &&
@@ -191,7 +216,439 @@ public class ImageInfoMgmtService {
                 .put("page", page)
                 .put("pageSize", pageSize)
                 .put("total", total)
-                .put("pageCount", pageCount);
+                .put("pageCount", pageCount)
+                .put("bedTypes", collectBedTypes(all));
+    }
+
+    /**
+     * Gets the saved image bed domain rules, falling back to the current site domain for the local
+     * image bed and {@code b3logfile.com} for the LianDi image bed.
+     *
+     * @param defaultLocalDomain the default local domain
+     * @return domain rules with local and ld246 arrays
+     */
+    public JSONObject getImageBedDomains(final String defaultLocalDomain) {
+        final JSONObject ret = new JSONObject();
+        try {
+            final JSONObject saved = loadSavedImageBedDomains();
+            if (null != saved) {
+                final JSONArray local = normalizeDomains(saved.opt("local"));
+                final JSONArray ld246 = normalizeDomains(saved.opt("ld246"));
+                ret.put("local", local);
+                ret.put("ld246", ld246);
+                ret.put("configured", true);
+            }
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Loads image bed domains failed", e);
+        }
+        JSONArray local = ret.optJSONArray("local");
+        if (null == local || 0 == local.length()) {
+            local = new JSONArray();
+            final String defaultDomain = normalizeDomain(defaultLocalDomain);
+            if (StringUtils.isNotBlank(defaultDomain)) {
+                local.put(defaultDomain);
+            }
+            ret.put("local", local);
+            ret.put("configured", false);
+        }
+        JSONArray ld246 = ret.optJSONArray("ld246");
+        if (null == ld246 || 0 == ld246.length()) {
+            ld246 = new JSONArray();
+            ld246.put(DEFAULT_CLOUD_DOMAIN);
+            ret.put("ld246", ld246);
+        }
+        return ret;
+    }
+
+    /**
+     * Corrects the image bed classification of all image records according to domain rules.
+     * <p>
+     * URLs matching local domains are stored as {@code localURL}; URLs matching LianDi domains are
+     * stored in {@code cloudURLs} with label "链滴"; all remaining URLs are stored in
+     * {@code cloudURLs} with label "其他". The domain rules are saved for next time.
+     * </p>
+     *
+     * @param domains            the specified domain rules, may be {@code null} to use saved/default rules
+     * @param defaultLocalDomain the default local domain
+     * @return result JSON with classification counts
+     */
+    public JSONObject fixImages(final JSONObject domains, final String defaultLocalDomain) {
+        final JSONObject ret = new JSONObject();
+        try {
+            JSONObject effective = null == domains ? new JSONObject() : domains;
+            JSONArray localDomains = normalizeDomains(effective.opt("local"));
+            JSONArray cloudDomains = normalizeDomains(effective.opt("ld246"));
+            if (localDomains.isEmpty() && cloudDomains.isEmpty()) {
+                final JSONObject saved = getImageBedDomains(defaultLocalDomain);
+                localDomains = saved.optJSONArray("local");
+                cloudDomains = saved.optJSONArray("ld246");
+            } else {
+                if (localDomains.isEmpty()) {
+                    final JSONObject saved = getImageBedDomains(defaultLocalDomain);
+                    localDomains = saved.optJSONArray("local");
+                }
+                if (cloudDomains.isEmpty()) {
+                    cloudDomains.put(DEFAULT_CLOUD_DOMAIN);
+                }
+            }
+            final List<String> localDomainList = toStringList(localDomains);
+            final List<String> cloudDomainList = toStringList(cloudDomains);
+
+            final JSONObject domainsJSON = new JSONObject().put("local", localDomains).put("ld246", cloudDomains);
+            saveImageBedDomains(domainsJSON);
+
+            final List<JSONObject> all = getAll();
+            final Map<String, JSONObject> articles = loadArticles();
+            final Map<String, String> contents = loadContents(articles);
+            final Set<String> changedOIds = new LinkedHashSet<>();
+            int localCount = 0;
+            int ld246Count = 0;
+            int otherCount = 0;
+            for (final JSONObject image : all) {
+                final String oldLocal = image.optString(ImageInfo.LOCAL_URL, "");
+                final String oldCloud = image.optString(ImageInfo.CLOUD_URLS, "");
+                final Map<String, String> urlsByKey = new LinkedHashMap<>();
+                addURLByKey(urlsByKey, image.optString(ImageInfo.USED_URL, ""));
+                addURLByKey(urlsByKey, oldLocal);
+                for (final String[] entry : parseCloudEntries(oldCloud)) {
+                    addURLByKey(urlsByKey, entry[1]);
+                }
+
+                final List<String> localURLs = new ArrayList<>();
+                final List<String> ld246URLs = new ArrayList<>();
+                final List<String> otherURLs = new ArrayList<>();
+                for (final String url : urlsByKey.values()) {
+                    final String category = classifyImageURL(url, localDomainList, cloudDomainList);
+                    if ("local".equals(category)) {
+                        localURLs.add(url);
+                        localCount++;
+                    } else if ("ld246".equals(category)) {
+                        ld246URLs.add(url);
+                        ld246Count++;
+                    } else {
+                        otherURLs.add(url);
+                        otherCount++;
+                    }
+                }
+
+                final String newLocal = localURLs.isEmpty() ? "" : localURLs.get(0);
+                final StringBuilder cloudBuilder = new StringBuilder();
+                for (final String url : ld246URLs) {
+                    appendCloudLine(cloudBuilder, CLOUD_LABEL_LD246, url);
+                }
+                for (final String url : otherURLs) {
+                    appendCloudLine(cloudBuilder, CLOUD_LABEL_OTHER, url);
+                }
+                final String newCloud = cloudBuilder.toString();
+                if (!StringUtils.equals(oldLocal, newLocal) || !StringUtils.equals(oldCloud, newCloud)) {
+                    image.put(ImageInfo.LOCAL_URL, newLocal);
+                    image.put(ImageInfo.CLOUD_URLS, newCloud);
+                    changedOIds.add(image.optString(Keys.OBJECT_ID));
+                }
+            }
+
+            final Set<String> usageChanged = applyActualUsageAll(all, contents);
+            changedOIds.addAll(usageChanged);
+            if (!changedOIds.isEmpty()) {
+                final Transaction transaction = imageInfoRepository.beginTransaction();
+                try {
+                    for (final JSONObject image : all) {
+                        final String oId = image.optString(Keys.OBJECT_ID);
+                        if (changedOIds.contains(oId)) {
+                            imageInfoRepository.update(oId, image);
+                        }
+                    }
+                    transaction.commit();
+                } catch (final Exception e) {
+                    if (transaction.isActive()) {
+                        transaction.rollback();
+                    }
+                    throw e;
+                }
+            }
+
+            ret.put("succ", true);
+            ret.put("total", all.size());
+            ret.put("changed", changedOIds.size());
+            ret.put("localURLs", localCount);
+            ret.put("ld246URLs", ld246Count);
+            ret.put("otherURLs", otherCount);
+            ret.put("domains", domainsJSON);
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Fixes image bed classification failed", e);
+            ret.put("succ", false);
+            ret.put("msg", "一键修正失败：" + e.getMessage());
+        }
+        return ret;
+    }
+
+    private static boolean matchesBedFilter(final JSONObject image, final String bedFilter, final boolean hasLocal) {
+        if ("local".equals(bedFilter)) {
+            return hasLocal;
+        }
+        if ("ld246".equals(bedFilter)) {
+            return hasCloudLabel(image, CLOUD_LABEL_LD246);
+        }
+        if ("other".equals(bedFilter)) {
+            return hasCloudLabel(image, CLOUD_LABEL_OTHER);
+        }
+        if (bedFilter.startsWith("cloud:")) {
+            return hasCloudLabel(image, bedFilter.substring("cloud:".length()));
+        }
+        return hasCloudLabel(image, bedFilter);
+    }
+
+    private static boolean hasCloudLabel(final JSONObject image, final String label) {
+        for (final String[] entry : parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS))) {
+            if (StringUtils.equals(label, entry[0])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static JSONArray collectBedTypes(final List<JSONObject> all) {
+        final Map<String, Integer> counts = new LinkedHashMap<>();
+        for (final JSONObject image : all) {
+            if (StringUtils.isNotBlank(image.optString(ImageInfo.LOCAL_URL))) {
+                counts.merge("local", 1, Integer::sum);
+            }
+            final Set<String> labels = new LinkedHashSet<>();
+            for (final String[] entry : parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS))) {
+                final String label = entry[0];
+                final String value;
+                if (StringUtils.equals(CLOUD_LABEL_LD246, label)) {
+                    value = "ld246";
+                } else if (StringUtils.equals(CLOUD_LABEL_OTHER, label)) {
+                    value = "other";
+                } else {
+                    value = "cloud:" + label;
+                }
+                if (labels.add(value)) {
+                    counts.merge(value, 1, Integer::sum);
+                }
+            }
+        }
+        final List<String> order = new ArrayList<>();
+        if (counts.containsKey("local")) {
+            order.add("local");
+        }
+        if (counts.containsKey("ld246")) {
+            order.add("ld246");
+        }
+        if (counts.containsKey("other")) {
+            order.add("other");
+        }
+        final List<String> custom = new ArrayList<>();
+        for (final String key : counts.keySet()) {
+            if (key.startsWith("cloud:")) {
+                custom.add(key);
+            }
+        }
+        Collections.sort(custom);
+        order.addAll(custom);
+        final JSONArray ret = new JSONArray();
+        for (final String value : order) {
+            ret.put(new JSONObject().put("value", value).put("count", counts.get(value)));
+        }
+        return ret;
+    }
+
+    private JSONObject loadSavedImageBedDomains() {
+        try {
+            final JSONObject option = optionQueryService.getOptionById(Option.ID_C_IMAGE_BED_DOMAINS);
+            if (null == option) {
+                return null;
+            }
+            final String raw = option.optString(Option.OPTION_VALUE, "");
+            if (StringUtils.isBlank(raw)) {
+                return null;
+            }
+            return new JSONObject(raw);
+        } catch (final Exception e) {
+            return null;
+        }
+    }
+
+    private void saveImageBedDomains(final JSONObject domains) throws Exception {
+        final JSONObject option = new JSONObject();
+        option.put(Keys.OBJECT_ID, Option.ID_C_IMAGE_BED_DOMAINS);
+        option.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        option.put(Option.OPTION_VALUE, domains.toString());
+        optionMgmtService.addOrUpdateOption(option);
+    }
+
+    private static JSONArray normalizeDomains(final Object raw) {
+        final JSONArray ret = new JSONArray();
+        if (null == raw) {
+            return ret;
+        }
+        final Set<String> seen = new LinkedHashSet<>();
+        if (raw instanceof JSONArray) {
+            final JSONArray arr = (JSONArray) raw;
+            for (int i = 0; i < arr.length(); i++) {
+                addDomainTokens(seen, arr.optString(i, ""));
+            }
+        } else {
+            addDomainTokens(seen, String.valueOf(raw));
+        }
+        for (final String domain : seen) {
+            ret.put(domain);
+        }
+        return ret;
+    }
+
+    private static void addDomainTokens(final Set<String> target, final String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return;
+        }
+        for (final String token : StringUtils.split(StringUtils.trim(raw), " ,;\t\r\n")) {
+            final String domain = normalizeDomain(token);
+            if (StringUtils.isNotBlank(domain)) {
+                target.add(domain);
+            }
+        }
+    }
+
+    private static String normalizeDomain(final String raw) {
+        if (StringUtils.isBlank(raw)) {
+            return "";
+        }
+        String s = StringUtils.lowerCase(StringUtils.trim(raw));
+        boolean wildcard = false;
+        if (s.startsWith("*.")) {
+            wildcard = true;
+            s = s.substring(2);
+        }
+        final int schemeIdx = s.indexOf("://");
+        if (schemeIdx >= 0) {
+            s = s.substring(schemeIdx + 3);
+        }
+        if (s.startsWith("//")) {
+            s = s.substring(2);
+        }
+        s = StringUtils.substringBefore(s, "/");
+        s = StringUtils.substringBefore(s, "?");
+        s = StringUtils.substringBefore(s, "#");
+        final int atIdx = s.lastIndexOf('@');
+        if (atIdx >= 0) {
+            s = s.substring(atIdx + 1);
+        }
+        if (!s.startsWith("[")) {
+            final int colonIdx = s.indexOf(':');
+            if (colonIdx >= 0) {
+                s = s.substring(0, colonIdx);
+            }
+        }
+        s = StringUtils.removeEnd(s, ".");
+        if (StringUtils.isBlank(s)) {
+            return "";
+        }
+        return wildcard ? "*." + s : s;
+    }
+
+    private static List<String> toStringList(final JSONArray array) {
+        final List<String> ret = new ArrayList<>();
+        if (null == array) {
+            return ret;
+        }
+        for (int i = 0; i < array.length(); i++) {
+            final String value = array.optString(i, "");
+            if (StringUtils.isNotBlank(value)) {
+                ret.add(value);
+            }
+        }
+        return ret;
+    }
+
+    private static String extractHost(final String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        String s = StringUtils.trim(url);
+        if (s.startsWith("//")) {
+            s = "http:" + s;
+        }
+        try {
+            final URI uri = new URI(s);
+            final String host = uri.getHost();
+            if (StringUtils.isNotBlank(host)) {
+                return StringUtils.lowerCase(host);
+            }
+        } catch (final Exception ignored) {
+        }
+        final String withoutQuery = StringUtils.substringBefore(StringUtils.substringBefore(s, "?"), "#");
+        final int schemeIdx = withoutQuery.indexOf("://");
+        if (schemeIdx < 0) {
+            return null;
+        }
+        String authority = StringUtils.substringBefore(withoutQuery.substring(schemeIdx + 3), "/");
+        authority = StringUtils.substringAfterLast(authority, "@");
+        if (authority.startsWith("[")) {
+            final int end = authority.indexOf(']');
+            if (end > 0) {
+                return StringUtils.lowerCase(authority.substring(1, end));
+            }
+        }
+        final int colonIdx = authority.indexOf(':');
+        if (colonIdx >= 0) {
+            authority = authority.substring(0, colonIdx);
+        }
+        return StringUtils.isNotBlank(authority) ? StringUtils.lowerCase(authority) : null;
+    }
+
+    private static boolean domainMatches(final String host, final List<String> domains) {
+        if (StringUtils.isBlank(host) || null == domains) {
+            return false;
+        }
+        for (final String rawDomain : domains) {
+            if (StringUtils.isBlank(rawDomain)) {
+                continue;
+            }
+            final String domain = StringUtils.lowerCase(StringUtils.trim(rawDomain));
+            if (domain.startsWith("*.")) {
+                final String bare = domain.substring(2);
+                if (host.equals(bare) || host.endsWith("." + bare)) {
+                    return true;
+                }
+            } else if (host.equals(domain)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String classifyImageURL(final String url, final List<String> localDomains,
+                                           final List<String> cloudDomains) {
+        final String host = extractHost(url);
+        if (StringUtils.isBlank(host)) {
+            return LocalUploadProcessor.isLocalImageURL(url) ? "local" : "other";
+        }
+        if (domainMatches(host, localDomains)) {
+            return "local";
+        }
+        if (domainMatches(host, cloudDomains)) {
+            return "ld246";
+        }
+        return "other";
+    }
+
+    private static void addURLByKey(final Map<String, String> target, final String url) {
+        if (StringUtils.isBlank(url)) {
+            return;
+        }
+        final String trimmed = StringUtils.trim(url);
+        final String key = canonicalURLKey(trimmed);
+        if (null != key && !target.containsKey(key)) {
+            target.put(key, trimmed);
+        }
+    }
+
+    private static void appendCloudLine(final StringBuilder sb, final String label, final String url) {
+        if (sb.length() > 0) {
+            sb.append('\n');
+        }
+        sb.append(label).append('|').append(url);
     }
 
     /**
@@ -220,8 +677,9 @@ public class ImageInfoMgmtService {
         }
         try {
             final List<JSONObject> all = getAll();
+            final String localKey = canonicalURLKey(localURL);
             for (final JSONObject image : all) {
-                if (StringUtils.equals(localURL, image.optString(ImageInfo.LOCAL_URL))) {
+                if (null != localKey && candidateURLKeys(image).contains(localKey)) {
                     return;
                 }
             }
@@ -257,11 +715,10 @@ public class ImageInfoMgmtService {
         }
         try {
             final List<JSONObject> all = getAll();
+            final String cloudKey = canonicalURLKey(cloudURL);
             for (final JSONObject image : all) {
-                for (final String[] entry : parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS))) {
-                    if (StringUtils.equals(cloudURL, entry[1])) {
-                        return;
-                    }
+                if (null != cloudKey && candidateURLKeys(image).contains(cloudKey)) {
+                    return;
                 }
             }
             final JSONObject image = new JSONObject();
@@ -345,6 +802,8 @@ public class ImageInfoMgmtService {
      * Syncs image URLs found in the saved article with image info records.
      * <p>
      * Called after an article is added or updated; never breaks article saving on failure.
+     * URL matching ignores scheme/host differences of local image URLs so that a local image
+     * written as http/https or under another domain still reuses the original local record.
      * </p>
      *
      * @param articleId the specified article ID
@@ -357,27 +816,38 @@ public class ImageInfoMgmtService {
         try {
             final Set<String> urls = extractImageURLs(content);
             final List<JSONObject> all = getAll();
+            final Map<String, List<JSONObject>> byKey = new LinkedHashMap<>();
+            for (final JSONObject image : all) {
+                for (final String key : candidateURLKeys(image)) {
+                    if (StringUtils.isBlank(key)) {
+                        continue;
+                    }
+                    byKey.computeIfAbsent(key, k -> new ArrayList<>()).add(image);
+                }
+            }
             final List<JSONObject> toUpdate = new ArrayList<>();
             final List<JSONObject> toAdd = new ArrayList<>();
-            final Set<String> covered = new HashSet<>();
+            final Set<String> coveredKeys = new HashSet<>();
             final Map<String, String> matchedByOId = new LinkedHashMap<>();
             final Set<String> ownerOIds = new HashSet<>();
             for (final String url : urls) {
-                final List<JSONObject> candidates = new ArrayList<>();
-                for (final JSONObject image : all) {
-                    if (candidateURLs(image).contains(url)) {
-                        candidates.add(image);
-                    }
-                }
-                if (candidates.isEmpty()) {
+                final String key = canonicalURLKey(url);
+                if (StringUtils.isBlank(key)) {
                     continue;
                 }
-                final JSONObject owner = chooseOwner(candidates, url, Collections.singleton(articleId));
+                final List<JSONObject> candidates = byKey.get(key);
+                if (null == candidates || candidates.isEmpty()) {
+                    continue;
+                }
+                final JSONObject owner = chooseOwner(candidates, key, Collections.singleton(articleId));
+                if (null == owner) {
+                    continue;
+                }
                 final String ownerOId = owner.optString(Keys.OBJECT_ID);
                 if (!matchedByOId.containsKey(ownerOId)) {
                     matchedByOId.put(ownerOId, url);
                 }
-                covered.add(url);
+                coveredKeys.add(key);
                 ownerOIds.add(ownerOId);
             }
 
@@ -407,7 +877,8 @@ public class ImageInfoMgmtService {
 
             final long now = System.currentTimeMillis();
             for (final String url : urls) {
-                if (covered.contains(url)) {
+                final String key = canonicalURLKey(url);
+                if (StringUtils.isBlank(key) || coveredKeys.contains(key)) {
                     continue;
                 }
                 final JSONObject image = new JSONObject();
@@ -422,6 +893,7 @@ public class ImageInfoMgmtService {
                     image.put(ImageInfo.CLOUD_URLS, CLOUD_LABEL_LD246 + "|" + url);
                 }
                 toAdd.add(image);
+                coveredKeys.add(key);
             }
 
             if (toUpdate.isEmpty() && toAdd.isEmpty()) {
@@ -709,36 +1181,57 @@ public class ImageInfoMgmtService {
      * @return result JSON with processed/skipped/failed counts
      */
     public JSONObject switchAll(final String target, final JSONObject currentUser) {
-        if (!"local".equals(target) && !"ld246".equals(target)) {
+        return switchAll(target, currentUser, null);
+    }
+
+    /**
+     * Switches all article-associated images and article links to the target image bed.
+     *
+     * @param target           "local" or "ld246"
+     * @param currentUser      the specified current user
+     * @param progressListener optional progress listener invoked while processing images
+     * @return result JSON with processed/skipped/failed counts
+     */
+    public JSONObject switchAll(final String target, final JSONObject currentUser,
+                                final Consumer<JSONObject> progressListener) {
+        if (!"local".equals(target) && !"ld246".equals(target) && !"other".equals(target)) {
             return fail("未知的目标图床");
         }
         final JSONObject ret = new JSONObject();
         int processed = 0;
         int skipped = 0;
         int failed = 0;
+        int total = 0;
         final JSONArray errors = new JSONArray();
 
         try {
+            final JSONObject bedDomains = loadEffectiveBedDomains();
+            final List<String> localDomains = toStringList(bedDomains.optJSONArray("local"));
+            final List<String> cloudDomains = toStringList(bedDomains.optJSONArray("ld246"));
             final Map<String, JSONObject> articles = loadArticles();
             final Map<String, String> contents = loadContents(articles);
             final List<JSONObject> all = getAll();
             final Map<String, Set<String>> urlArticles = urlArticlesMap(contents);
             final Map<String, JSONObject> urlOwner = resolveURLOwners(all, urlArticles);
+            final Map<String, Set<String>> actualURLs = actualURLsByKey(contents);
             final Set<String> touchedOIds = new HashSet<>();
+            total = all.size();
+            notifyProgress(progressListener, total, processed, skipped, failed);
             for (final JSONObject image : all) {
                 final Set<String> articleIds = usedArticles(image, urlOwner, urlArticles);
                 if (articleIds.isEmpty()) {
                     skipped++;
+                    notifyProgress(progressListener, total, processed, skipped, failed);
+                    continue;
+                }
+                if (!hasTargetURL(image, target, localDomains, cloudDomains)) {
+                    skipped++;
+                    notifyProgress(progressListener, total, processed, skipped, failed);
                     continue;
                 }
                 try {
-                    final String targetURL = ensureTargetURL(image, target, currentUser);
-                    final Map<String, String> replacements = new LinkedHashMap<>();
-                    for (final String candidate : candidateURLs(image)) {
-                        if (!StringUtils.equals(candidate, targetURL)) {
-                            replacements.put(candidate, targetURL);
-                        }
-                    }
+                    final String targetURL = ensureTargetURL(image, target, currentUser, localDomains, cloudDomains);
+                    final Map<String, String> replacements = buildReplacements(image, targetURL, actualURLs);
                     boolean replaced = false;
                     for (final String articleId : articleIds) {
                         final String content = contents.get(articleId);
@@ -761,6 +1254,7 @@ public class ImageInfoMgmtService {
                     LOGGER.log(Level.ERROR, "Switches image failed [oId=" + image.optString(Keys.OBJECT_ID) + "]", e);
                     errors.put("#" + image.optInt(ImageInfo.ID) + ": " + e.getMessage());
                 }
+                notifyProgress(progressListener, total, processed, skipped, failed);
             }
 
             final Set<String> changedOIds = applyActualUsageAll(all, contents);
@@ -784,25 +1278,28 @@ public class ImageInfoMgmtService {
                         imageInfoRepository.update(imageOId, image);
                     }
                 }
-                final JSONObject option = new JSONObject();
-                option.put(Keys.OBJECT_ID, Option.ID_C_IMAGE_BED);
-                option.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
-                option.put(Option.OPTION_VALUE, target);
-                optionMgmtService.addOrUpdateOption(option);
                 transaction.commit();
-                Statics.clear();
             } catch (final Exception e) {
                 if (transaction.isActive()) {
                     transaction.rollback();
                 }
                 throw e;
             }
+            if ("local".equals(target) || "ld246".equals(target)) {
+                final JSONObject option = new JSONObject();
+                option.put(Keys.OBJECT_ID, Option.ID_C_IMAGE_BED);
+                option.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+                option.put(Option.OPTION_VALUE, target);
+                optionMgmtService.addOrUpdateOption(option);
+            }
+            Statics.clear();
         } catch (final Exception e) {
             LOGGER.log(Level.ERROR, "Switches all images failed", e);
             return fail("切换失败：" + e.getMessage());
         }
 
         ret.put("succ", true);
+        ret.put("total", total);
         ret.put("processed", processed);
         ret.put("skipped", skipped);
         ret.put("failed", failed);
@@ -826,7 +1323,7 @@ public class ImageInfoMgmtService {
      * @return result JSON
      */
     public JSONObject switchImages(final String oId, final String target, final String scope, final JSONObject currentUser) {
-        if (!"local".equals(target) && !"ld246".equals(target)) {
+        if (!"local".equals(target) && !"ld246".equals(target) && !"other".equals(target)) {
             return fail("未知的目标图床");
         }
         final boolean articleScope = "article".equals(scope);
@@ -844,11 +1341,15 @@ public class ImageInfoMgmtService {
         final JSONArray errors = new JSONArray();
 
         try {
+            final JSONObject bedDomains = loadEffectiveBedDomains();
+            final List<String> localDomains = toStringList(bedDomains.optJSONArray("local"));
+            final List<String> cloudDomains = toStringList(bedDomains.optJSONArray("ld246"));
             final Map<String, JSONObject> articles = loadArticles();
             final Map<String, String> contents = loadContents(articles);
             final List<JSONObject> all = getAll();
             final Map<String, Set<String>> urlArticles = urlArticlesMap(contents);
             final Map<String, JSONObject> urlOwner = resolveURLOwners(all, urlArticles);
+            final Map<String, Set<String>> actualURLs = actualURLsByKey(contents);
 
             JSONObject targetInAll = targetImage;
             for (final JSONObject image : all) {
@@ -879,13 +1380,8 @@ public class ImageInfoMgmtService {
             for (final JSONObject image : selected) {
                 try {
                     final Set<String> articleIds = usedArticles(image, urlOwner, urlArticles);
-                    final String targetURL = ensureTargetURL(image, target, currentUser);
-                    final Map<String, String> replacements = new LinkedHashMap<>();
-                    for (final String candidate : candidateURLs(image)) {
-                        if (!StringUtils.equals(candidate, targetURL)) {
-                            replacements.put(candidate, targetURL);
-                        }
-                    }
+                    final String targetURL = ensureTargetURL(image, target, currentUser, localDomains, cloudDomains);
+                    final Map<String, String> replacements = buildReplacements(image, targetURL, actualURLs);
                     boolean replaced = false;
                     for (final String articleId : articleIds) {
                         final String content = contents.get(articleId);
@@ -1003,10 +1499,49 @@ public class ImageInfoMgmtService {
         }
     }
 
-    private String ensureTargetURL(final JSONObject image, final String target, final JSONObject currentUser) throws Exception {
+    private JSONObject loadEffectiveBedDomains() {
+        final JSONObject ret = new JSONObject();
+        JSONArray local = new JSONArray();
+        JSONArray ld246 = new JSONArray();
+        try {
+            final JSONObject saved = loadSavedImageBedDomains();
+            if (null != saved) {
+                local = normalizeDomains(saved.opt("local"));
+                ld246 = normalizeDomains(saved.opt("ld246"));
+            }
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Loads effective image bed domains failed", e);
+        }
+        if (null == ld246 || 0 == ld246.length()) {
+            ld246 = new JSONArray();
+            ld246.put(DEFAULT_CLOUD_DOMAIN);
+        }
+        ret.put("local", null == local ? new JSONArray() : local);
+        ret.put("ld246", ld246);
+        return ret;
+    }
+
+    private static boolean hasTargetURL(final JSONObject image, final String target,
+                                        final List<String> localDomains, final List<String> cloudDomains) {
+        final List<String[]> entries = parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS));
+        if ("other".equals(target)) {
+            for (final String[] entry : entries) {
+                if ("other".equals(classifyImageURL(entry[1], localDomains, cloudDomains))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return StringUtils.isNotBlank(image.optString(ImageInfo.LOCAL_URL)) || !entries.isEmpty();
+    }
+
+    private String ensureTargetURL(final JSONObject image, final String target, final JSONObject currentUser,
+                                   final List<String> localDomains, final List<String> cloudDomains) throws Exception {
+        final List<String[]> entries = parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS));
+        final String usedURL = image.optString(ImageInfo.USED_URL);
+
         if ("local".equals(target)) {
             if (StringUtils.isBlank(image.optString(ImageInfo.LOCAL_URL))) {
-                final List<String[]> entries = parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS));
                 if (entries.isEmpty()) {
                     throw new IllegalStateException("本地和云图床地址均为空");
                 }
@@ -1019,30 +1554,101 @@ public class ImageInfoMgmtService {
             return image.optString(ImageInfo.LOCAL_URL);
         }
 
-        final List<String[]> entries = parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS));
-        final String usedURL = image.optString(ImageInfo.USED_URL);
-        if (!entries.isEmpty()) {
+        if ("other".equals(target)) {
+            final List<String[]> otherEntries = new ArrayList<>();
             for (final String[] entry : entries) {
+                if ("other".equals(classifyImageURL(entry[1], localDomains, cloudDomains))) {
+                    otherEntries.add(entry);
+                }
+            }
+            if (otherEntries.isEmpty()) {
+                throw new IllegalStateException("该图片没有其他图床地址");
+            }
+            for (final String[] entry : otherEntries) {
                 if (StringUtils.equals(usedURL, entry[1])) {
                     return entry[1];
                 }
             }
-            return entries.get(0)[1];
+            return otherEntries.get(0)[1];
         }
+
+        // Target is the LianDi image bed: reuse an existing LianDi-typed cloud URL when present,
+        // otherwise upload the local file (or the downloadable other cloud URL) to LianDi.
+        final List<String[]> ld246Entries = new ArrayList<>();
+        for (final String[] entry : entries) {
+            if ("ld246".equals(classifyImageURL(entry[1], localDomains, cloudDomains))) {
+                ld246Entries.add(entry);
+            }
+        }
+        if (!ld246Entries.isEmpty()) {
+            String targetURL = ld246Entries.get(0)[1];
+            for (final String[] entry : ld246Entries) {
+                if (StringUtils.equals(usedURL, entry[1])) {
+                    targetURL = entry[1];
+                    break;
+                }
+            }
+            relabelCloudURL(image, targetURL, CLOUD_LABEL_LD246);
+            return targetURL;
+        }
+
+        byte[] data = null;
+        String filename = null;
         final String localURL = image.optString(ImageInfo.LOCAL_URL);
-        if (StringUtils.isBlank(localURL)) {
-            throw new IllegalStateException("本地和云图床地址均为空");
+        if (StringUtils.isNotBlank(localURL)) {
+            final Path file = LocalUploadProcessor.resolveLocalURL(localURL);
+            if (null != file) {
+                data = Files.readAllBytes(file);
+                filename = file.getFileName().toString();
+            }
         }
-        final Path file = LocalUploadProcessor.resolveLocalURL(localURL);
-        if (null == file) {
-            throw new IllegalStateException("本地图片文件不存在：" + localURL);
+        if (null == data) {
+            String sourceURL = null;
+            if (StringUtils.isNotBlank(usedURL)) {
+                for (final String[] entry : entries) {
+                    if (StringUtils.equals(usedURL, entry[1])) {
+                        sourceURL = entry[1];
+                        break;
+                    }
+                }
+            }
+            if (null == sourceURL && !entries.isEmpty()) {
+                sourceURL = entries.get(0)[1];
+            }
+            if (null == sourceURL) {
+                throw new IllegalStateException(StringUtils.isNotBlank(localURL) ?
+                        "本地图片文件不存在：" + localURL : "本地和云图床地址均为空");
+            }
+            final ImageFetcher.ImageResult fetched = ImageFetcher.fetchImage(sourceURL);
+            data = fetched.getBytes();
+            filename = fetchedFilename(fetched, sourceURL);
         }
-        final String[] uploaded = uploadBytesToLd246(Files.readAllBytes(file), file.getFileName().toString(), currentUser);
+        final String[] uploaded = uploadBytesToLd246(data, filename, currentUser);
         image.put(ImageInfo.CLOUD_URLS, appendCloudEntry(image.optString(ImageInfo.CLOUD_URLS), uploaded[0], uploaded[1]));
         if (StringUtils.isBlank(image.optString(ImageInfo.UPLOAD_TIME))) {
             image.put(ImageInfo.UPLOAD_TIME, System.currentTimeMillis());
         }
         return uploaded[1];
+    }
+
+    private static void relabelCloudURL(final JSONObject image, final String url, final String label) {
+        final List<String[]> entries = parseCloudEntries(image.optString(ImageInfo.CLOUD_URLS));
+        boolean changed = false;
+        final StringBuilder sb = new StringBuilder();
+        for (final String[] entry : entries) {
+            String entryLabel = entry[0];
+            if (StringUtils.equals(entry[1], url) && !StringUtils.equals(entryLabel, label)) {
+                entryLabel = label;
+                changed = true;
+            }
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(entryLabel).append('|').append(entry[1]);
+        }
+        if (changed) {
+            image.put(ImageInfo.CLOUD_URLS, sb.toString());
+        }
     }
 
     private Map<String, JSONObject> loadArticles() throws RepositoryException {
@@ -1085,21 +1691,25 @@ public class ImageInfoMgmtService {
     }
 
     private String downloadCloudToLocal(final String cloudURL) throws Exception {
-        final HttpResponse res = HttpRequest.get(cloudURL).header("User-Agent", Solos.USER_AGENT).
-                connectionTimeout(5000).timeout(15000).send();
-        try {
-            if (200 != res.statusCode()) {
-                throw new IllegalStateException("下载返回状态码 " + res.statusCode());
+        final ImageFetcher.ImageResult fetched = ImageFetcher.fetchImage(cloudURL);
+        return LocalUploadProcessor.saveLocalImage(fetched.getBytes(), fetchedFilename(fetched, cloudURL));
+    }
+
+    private static String fetchedFilename(final ImageFetcher.ImageResult fetched, final String preferredURL) {
+        String filename = cloudLabel(preferredURL);
+        String ext = StringUtils.lowerCase(StringUtils.substringAfterLast(filename, "."));
+        if (!LocalUploadProcessor.isAllowedImageExtension(ext)) {
+            final String fetchedName = cloudLabel(fetched.getUrl());
+            final String fetchedExt = StringUtils.lowerCase(StringUtils.substringAfterLast(fetchedName, "."));
+            if (LocalUploadProcessor.isAllowedImageExtension(fetchedExt)) {
+                filename = fetchedName;
+            } else {
+                final String base = StringUtils.defaultIfBlank(StringUtils.substringBeforeLast(filename, "."), "image");
+                final String ctExt = ImageFetcher.extensionForContentType(fetched.getContentType());
+                filename = base + "." + StringUtils.defaultIfBlank(ctExt, "png");
             }
-            final byte[] bytes = res.bodyBytes();
-            String filename = cloudLabel(cloudURL);
-            if (StringUtils.isBlank(StringUtils.substringAfterLast(filename, "."))) {
-                filename = filename + ".png";
-            }
-            return LocalUploadProcessor.saveLocalImage(bytes, filename);
-        } finally {
-            res.close();
         }
+        return filename;
     }
 
     private String[] uploadBytesToLd246(final byte[] data, final String filename, final JSONObject currentUser) throws Exception {
@@ -1171,6 +1781,42 @@ public class ImageInfoMgmtService {
         return new ArrayList<>(ret);
     }
 
+    private static Set<String> candidateURLKeys(final JSONObject image) {
+        final Set<String> ret = new LinkedHashSet<>();
+        for (final String candidate : candidateURLs(image)) {
+            final String key = canonicalURLKey(candidate);
+            if (StringUtils.isNotBlank(key)) {
+                ret.add(key);
+            }
+        }
+        return ret;
+    }
+
+    /**
+     * Builds a stable matching key for a URL. Local image URLs are keyed by storage relative path
+     * so scheme/host differences (http/https, www/blog) still match; other URLs ignore scheme and
+     * host case.
+     */
+    private static String canonicalURLKey(final String url) {
+        if (StringUtils.isBlank(url)) {
+            return null;
+        }
+        final String trimmed = StringUtils.trim(url);
+        final String localPath = LocalUploadProcessor.localRelativePath(trimmed);
+        if (StringUtils.isNotBlank(localPath)) {
+            return "local:" + localPath;
+        }
+        final String host = extractHost(trimmed);
+        final String path = StringUtils.defaultString(LocalUploadProcessor.urlPath(trimmed));
+        if (StringUtils.isNotBlank(host)) {
+            final String withoutFragment = StringUtils.substringBefore(trimmed, "#");
+            final String query = StringUtils.substringAfter(withoutFragment, "?");
+            return "remote://" + StringUtils.lowerCase(host) + path +
+                    (StringUtils.isNotBlank(query) ? "?" + query : "");
+        }
+        return "raw:" + trimmed;
+    }
+
     private static void addIfNotBlank(final Set<String> set, final String value) {
         if (StringUtils.isNotBlank(value)) {
             set.add(value);
@@ -1238,20 +1884,79 @@ public class ImageInfoMgmtService {
     }
 
     /**
-     * Builds a URL to article IDs index from the actual article contents.
+     * Builds a canonical URL key to article IDs index from the actual article contents.
      */
     private static Map<String, Set<String>> urlArticlesMap(final Map<String, String> contents) {
         final Map<String, Set<String>> ret = new HashMap<>();
         for (final Map.Entry<String, String> entry : contents.entrySet()) {
             for (final String url : extractImageURLs(entry.getValue())) {
-                ret.computeIfAbsent(url, k -> new LinkedHashSet<>()).add(entry.getKey());
+                final String key = canonicalURLKey(url);
+                if (StringUtils.isNotBlank(key)) {
+                    ret.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(entry.getKey());
+                }
             }
         }
         return ret;
     }
 
     /**
-     * Resolves the owner record of each URL. When several records share one URL (the same image
+     * Builds a canonical URL key to actual URL strings index from the actual article contents.
+     */
+    private static Map<String, Set<String>> actualURLsByKey(final Map<String, String> contents) {
+        final Map<String, Set<String>> ret = new HashMap<>();
+        for (final Map.Entry<String, String> entry : contents.entrySet()) {
+            for (final String url : extractImageURLs(entry.getValue())) {
+                final String key = canonicalURLKey(url);
+                if (StringUtils.isNotBlank(key)) {
+                    ret.computeIfAbsent(key, k -> new LinkedHashSet<>()).add(url);
+                }
+            }
+        }
+        return ret;
+    }
+
+    private static Map<String, String> buildReplacements(final JSONObject image, final String targetURL,
+                                                         final Map<String, Set<String>> actualURLsByKey) {
+        final Map<String, String> ret = new LinkedHashMap<>();
+        final String targetKey = canonicalURLKey(targetURL);
+        final Set<String> sourceURLs = new LinkedHashSet<>(candidateURLs(image));
+        for (final String key : candidateURLKeys(image)) {
+            final Set<String> actual = actualURLsByKey.get(key);
+            if (null != actual) {
+                sourceURLs.addAll(actual);
+            }
+        }
+        for (final String source : sourceURLs) {
+            if (StringUtils.isBlank(source) || StringUtils.equals(source, targetURL)) {
+                continue;
+            }
+            final String sourceKey = canonicalURLKey(source);
+            if (StringUtils.isNotBlank(targetKey) && StringUtils.equals(targetKey, sourceKey)) {
+                continue;
+            }
+            ret.put(source, targetURL);
+        }
+        return ret;
+    }
+
+    private static void notifyProgress(final Consumer<JSONObject> listener, final int total,
+                                       final int processed, final int skipped, final int failed) {
+        if (null == listener) {
+            return;
+        }
+        try {
+            listener.accept(new JSONObject()
+                    .put("total", total)
+                    .put("processed", processed)
+                    .put("skipped", skipped)
+                    .put("failed", failed));
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Notifies image task progress failed", e);
+        }
+    }
+
+    /**
+     * Resolves the owner record of each URL key. When several records share one URL (the same image
      * content uploaded and de-duplicated by the cloud image bed), the URL belongs to a single
      * record: the one whose usedURL already points to it, otherwise one already associated with
      * the using articles, otherwise the earliest record.
@@ -1260,8 +1965,8 @@ public class ImageInfoMgmtService {
                                                             final Map<String, Set<String>> urlArticles) {
         final Map<String, List<JSONObject>> candidates = new LinkedHashMap<>();
         for (final JSONObject image : all) {
-            for (final String url : candidateURLs(image)) {
-                candidates.computeIfAbsent(url, k -> new ArrayList<>()).add(image);
+            for (final String key : candidateURLKeys(image)) {
+                candidates.computeIfAbsent(key, k -> new ArrayList<>()).add(image);
             }
         }
         final Map<String, JSONObject> ret = new HashMap<>();
@@ -1271,10 +1976,10 @@ public class ImageInfoMgmtService {
         return ret;
     }
 
-    private static JSONObject chooseOwner(final List<JSONObject> candidates, final String url, final Set<String> articles) {
+    private static JSONObject chooseOwner(final List<JSONObject> candidates, final String urlKey, final Set<String> articles) {
         JSONObject best = null;
         for (final JSONObject image : candidates) {
-            if (StringUtils.equals(image.optString(ImageInfo.USED_URL), url) &&
+            if (StringUtils.equals(canonicalURLKey(image.optString(ImageInfo.USED_URL)), urlKey) &&
                     (null == best || image.optInt(ImageInfo.ID) < best.optInt(ImageInfo.ID))) {
                 best = image;
             }
@@ -1303,16 +2008,16 @@ public class ImageInfoMgmtService {
     }
 
     /**
-     * Gets IDs of the articles that actually use the specified image (only URLs owned by it count).
+     * Gets IDs of the articles that actually use the specified image (only URL keys owned by it count).
      */
     private static Set<String> usedArticles(final JSONObject image, final Map<String, JSONObject> urlOwner,
                                             final Map<String, Set<String>> urlArticles) {
         final Set<String> ret = new LinkedHashSet<>();
-        for (final String candidate : candidateURLs(image)) {
-            if (urlOwner.get(candidate) != image) {
+        for (final String key : candidateURLKeys(image)) {
+            if (urlOwner.get(key) != image) {
                 continue;
             }
-            final Set<String> ids = urlArticles.get(candidate);
+            final Set<String> ids = urlArticles.get(key);
             if (null != ids) {
                 ret.addAll(ids);
             }
@@ -1330,22 +2035,36 @@ public class ImageInfoMgmtService {
         final Map<String, JSONObject> urlOwner = resolveURLOwners(all, urlArticles);
         final Set<String> changed = new LinkedHashSet<>();
         for (final JSONObject image : all) {
-            String matchedURL = null;
+            String matchedKey = null;
             final Set<String> articles = new LinkedHashSet<>();
             for (final String candidate : candidateURLs(image)) {
-                if (urlOwner.get(candidate) != image) {
+                final String key = canonicalURLKey(candidate);
+                if (StringUtils.isBlank(key) || urlOwner.get(key) != image) {
                     continue;
                 }
-                final Set<String> ids = urlArticles.get(candidate);
+                final Set<String> ids = urlArticles.get(key);
                 if (null != ids && !ids.isEmpty()) {
-                    if (null == matchedURL) {
-                        matchedURL = candidate;
+                    if (null == matchedKey) {
+                        matchedKey = key;
                     }
                     articles.addAll(ids);
                 }
             }
+            String newUsedURL = "";
+            if (null != matchedKey) {
+                final String existingUsedURL = image.optString(ImageInfo.USED_URL);
+                if (StringUtils.equals(matchedKey, canonicalURLKey(existingUsedURL))) {
+                    newUsedURL = existingUsedURL;
+                } else {
+                    for (final String candidate : candidateURLs(image)) {
+                        if (StringUtils.equals(matchedKey, canonicalURLKey(candidate))) {
+                            newUsedURL = candidate;
+                            break;
+                        }
+                    }
+                }
+            }
             final String newArticleIds = articles.isEmpty() ? "" : joinArticleIds(articles);
-            final String newUsedURL = null == matchedURL ? "" : matchedURL;
             final boolean newUsed = !articles.isEmpty();
             if (!StringUtils.equals(image.optString(ImageInfo.ARTICLE_ID), newArticleIds)
                     || !StringUtils.equals(image.optString(ImageInfo.USED_URL), newUsedURL)
