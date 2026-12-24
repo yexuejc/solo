@@ -94,6 +94,8 @@ public class UpgradeService {
                     V440_450.perform();
                 case "4.5.0":
                     V450_451.perform();
+                case "4.5.1":
+                    V450_460.perform();
                     break;
                 default:
                     LOGGER.log(Level.ERROR, "Please upgrade to v3.6.2 first");

@@ -453,6 +453,71 @@
           "legnth": 20
         }
       ]
+    },
+    {
+      "name": "image_info",
+      "description": "图片信息表",
+      "keys": [
+        {
+          "name": "oId",
+          "description": "主键",
+          "type": "String",
+          "length": 19
+        },
+        {
+          "name": "id",
+          "description": "自增ID",
+          "type": "long",
+          "nullable": true
+        },
+        {
+          "name": "articleId",
+          "description": "图片所属文章ID，多个用分号分隔",
+          "type": "String",
+          "length": 255,
+          "nullable": true
+        },
+        {
+          "name": "localURL",
+          "description": "本地图床地址",
+          "type": "String",
+          "length": 1024,
+          "nullable": true
+        },
+        {
+          "name": "cloudURLs",
+          "description": "云图床地址，每行标签|URL",
+          "type": "String",
+          "length": 4096,
+          "nullable": true
+        },
+        {
+          "name": "uploadTime",
+          "description": "上传时间",
+          "type": "long",
+          "nullable": true
+        },
+        {
+          "name": "usedURL",
+          "description": "文章正在使用的URL",
+          "type": "String",
+          "length": 1024,
+          "nullable": true
+        },
+        {
+          "name": "remark",
+          "description": "备注",
+          "type": "String",
+          "length": 1024,
+          "nullable": true
+        },
+        {
+          "name": "used",
+          "description": "是否在文章中使用",
+          "type": "boolean",
+          "nullable": true
+        }
+      ]
     }
   ]
 }

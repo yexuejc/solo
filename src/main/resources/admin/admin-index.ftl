@@ -89,6 +89,11 @@
                         </div>
                     </li>
                     <li>
+                        <div id="tabs_image-list">
+                            <a href="#tools/image-list">${imageManageLabel}</a>
+                        </div>
+                    </li>
+                    <li>
                         <div id="tabs_theme-list">
                             <a href="#tools/theme-list">${skinLabel}</a>
                         </div>
@@ -148,6 +153,7 @@
         <div id="tabsPanel_link-list" class="fn__none"></div>
         <div id="tabsPanel_preference" class="fn__none"></div>
         <div id="tabsPanel_image-bed" class="fn__none"></div>
+        <div id="tabsPanel_image-list" class="fn__none"></div>
         <div id="tabsPanel_theme-list" class="fn__none"></div>
         <div id="tabsPanel_category-list" class="fn__none"></div>
         <div id="tabsPanel_page-list" class="fn__none"></div>

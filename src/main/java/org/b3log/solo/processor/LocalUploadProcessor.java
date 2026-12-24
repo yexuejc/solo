@@ -16,6 +16,7 @@ import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.b3log.latke.Keys;
+import org.b3log.latke.Latkes;
 import org.b3log.latke.http.FileUpload;
 import org.b3log.latke.http.Request;
 import org.b3log.latke.http.RequestContext;
@@ -23,6 +24,7 @@ import org.b3log.latke.ioc.Inject;
 import org.b3log.latke.ioc.Singleton;
 import org.b3log.latke.service.LangPropsService;
 import org.b3log.solo.model.Common;
+import org.b3log.solo.service.ImageInfoMgmtService;
 import org.b3log.solo.util.Solos;
 import org.json.JSONObject;
 
@@ -51,6 +53,12 @@ public class LocalUploadProcessor {
 
     @Inject
     private LangPropsService langPropsService;
+
+    /**
+     * Image info management service.
+     */
+    @Inject
+    private ImageInfoMgmtService imageInfoMgmtService;
 
     private static final Set<String> ALLOWED_EXTENSIONS = new HashSet<>(Arrays.asList(
             "png", "jpg", "jpeg", "gif", "webp", "bmp", "ico", "avif"));
@@ -102,33 +110,16 @@ public class LocalUploadProcessor {
             return;
         }
 
-        final int maxSizeMB = Solos.getLocalImageMaxSizeMB();
-        final long maxFileSize = maxSizeMB * 1024L * 1024L;
-
-        final String relativeDir = Solos.resolveLocalImagePathRule(Solos.getLocalImagePathRule(), LocalDate.now());
-        final Path baseDir = Paths.get(Solos.getLocalImagePath()).toAbsolutePath().normalize();
-        final Path targetDir = baseDir.resolve(relativeDir).normalize();
-        if (!targetDir.startsWith(baseDir)) {
-            ret.put(Keys.MSG, "Invalid local image path");
-            return;
-        }
-
         final JSONObject succMap = new JSONObject();
         final JSONObject errMap = new JSONObject();
         for (final FileUpload file : files) {
             final byte[] data = file.getData();
             final String originalName = Solos.sanitizeFilename(null == file.getFilename() ? "image" : file.getFilename());
-            final String ext = StringUtils.lowerCase(StringUtils.substringAfterLast(originalName, "."));
-            if (null == data || 0 == data.length || data.length > maxFileSize || !ALLOWED_EXTENSIONS.contains(ext)) {
-                errMap.put(originalName, "Invalid image or size exceeds " + maxSizeMB + "MB");
-                continue;
-            }
             try {
-                Files.createDirectories(targetDir);
-                final String savedName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
-                Files.write(targetDir.resolve(savedName), data);
-                final String url = Solos.getLocalImageURLPrefix() + "/" + relativeDir.replace('\\', '/') + "/" + savedName;
+                final String url = saveLocalImage(data, originalName);
                 succMap.put(originalName, url);
+            } catch (final IllegalArgumentException e) {
+                errMap.put(originalName, e.getMessage());
             } catch (final Exception e) {
                 LOGGER.log(Level.ERROR, "Writes local image failed [name=" + originalName + "]", e);
                 errMap.put(originalName, "Write image failed");
@@ -136,6 +127,9 @@ public class LocalUploadProcessor {
         }
 
         final JSONObject data = new JSONObject().put("succMap", succMap).put("errMap", errMap);
+        for (final String key : succMap.keySet()) {
+            imageInfoMgmtService.recordLocalUpload(succMap.optString(key));
+        }
         ret.put(Common.DATA, data);
         if (succMap.isEmpty()) {
             ret.put(Keys.MSG, errMap.length() > 0 ? errMap.toString() : "Upload failed");
@@ -143,6 +137,81 @@ public class LocalUploadProcessor {
             ret.put(Keys.CODE, 0);
             ret.put(Keys.MSG, "");
         }
+    }
+
+    /**
+     * Saves an image to the configured local directory and returns its public URL.
+     *
+     * @param data         image bytes
+     * @param originalName original filename (used for extension validation)
+     * @return public URL of the saved image
+     * @throws IOException if writing fails
+     */
+    public static String saveLocalImage(final byte[] data, final String originalName) throws IOException {
+        final int maxSizeMB = Solos.getLocalImageMaxSizeMB();
+        final long maxFileSize = maxSizeMB * 1024L * 1024L;
+        final String ext = StringUtils.lowerCase(StringUtils.substringAfterLast(originalName, "."));
+        if (null == data || 0 == data.length || data.length > maxFileSize || !ALLOWED_EXTENSIONS.contains(ext)) {
+            throw new IllegalArgumentException("Invalid image or size exceeds " + maxSizeMB + "MB");
+        }
+
+        final String relativeDir = Solos.resolveLocalImagePathRule(Solos.getLocalImagePathRule(), LocalDate.now());
+        final Path baseDir = Paths.get(Solos.getLocalImagePath()).toAbsolutePath().normalize();
+        final Path targetDir = baseDir.resolve(relativeDir).normalize();
+        if (!targetDir.startsWith(baseDir)) {
+            throw new IllegalArgumentException("Invalid local image path");
+        }
+
+        Files.createDirectories(targetDir);
+        final String savedName = UUID.randomUUID().toString().replace("-", "") + "." + ext;
+        Files.write(targetDir.resolve(savedName), data);
+        return Solos.getLocalImageURLPrefix() + "/" + relativeDir.replace('\\', '/') + "/" + savedName;
+    }
+
+    /**
+     * Determines whether the specified URL points to the local image bed.
+     *
+     * @param url the specified URL
+     * @return {@code true} if it is a local image bed URL
+     */
+    public static boolean isLocalImageURL(final String url) {
+        if (StringUtils.isBlank(url)) {
+            return false;
+        }
+        final String prefix = Solos.getLocalImageURLPrefix() + "/";
+        final String legacyPrefix = StringUtils.removeEnd(Latkes.getServePath(), "/") + "/uploads/";
+        return url.startsWith(prefix) || url.startsWith(legacyPrefix) || url.startsWith("/uploads/");
+    }
+
+    /**
+     * Resolves a local image bed URL to an existing regular file.
+     *
+     * @param url the specified URL
+     * @return file path, or {@code null} if not a valid local image file
+     */
+    public static Path resolveLocalURL(final String url) {
+        if (!isLocalImageURL(url)) {
+            return null;
+        }
+        final String prefix = Solos.getLocalImageURLPrefix() + "/";
+        final String legacyPrefix = StringUtils.removeEnd(Latkes.getServePath(), "/") + "/uploads/";
+        String relative;
+        if (url.startsWith(prefix)) {
+            relative = StringUtils.substringAfter(url, prefix);
+        } else if (url.startsWith(legacyPrefix)) {
+            relative = StringUtils.substringAfter(url, legacyPrefix);
+        } else {
+            relative = StringUtils.substringAfter(url, "/uploads/");
+        }
+        if (StringUtils.isBlank(relative) || relative.contains("..") || relative.contains("\\") || relative.contains("%")) {
+            return null;
+        }
+        final Path baseDir = Paths.get(Solos.getLocalImagePath()).toAbsolutePath().normalize();
+        final Path target = baseDir.resolve(relative).normalize();
+        if (!target.startsWith(baseDir) || !Files.isRegularFile(target)) {
+            return null;
+        }
+        return target;
     }
 
     /**

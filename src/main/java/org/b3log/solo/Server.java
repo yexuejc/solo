@@ -66,7 +66,7 @@ public final class Server extends BaseServer {
     /**
      * Solo version.
      */
-    public static final String VERSION = "4.5.1";
+    public static final String VERSION = "4.6.0";
 
     /**
      * In-Memory tail logger writer.
@@ -545,6 +545,7 @@ public final class Server extends BaseServer {
                 "/admin-draft-list.do",
                 "/admin-user-list.do",
                 "/admin-image-bed.do",
+                "/admin-image-list.do",
                 "/admin-category-list.do",
                 "/admin-theme-list.do",
                 "/admin-plugin-list.do",
@@ -621,6 +622,13 @@ public final class Server extends BaseServer {
         imageBedConsoleGroup.middlewares(consoleAdminAuthMidware::handle);
         imageBedConsoleGroup.get("/console/image-bed", imageBedConsole::getImageBedSettings).
                 put("/console/image-bed", imageBedConsole::updateImageBedSettings);
+
+        final ImageListConsole imageListConsole = beanManager.getReference(ImageListConsole.class);
+        final Dispatcher.RouterGroup imageListConsoleGroup = Dispatcher.group();
+        imageListConsoleGroup.middlewares(consoleAdminAuthMidware::handle);
+        imageListConsoleGroup.get("/console/image-list", imageListConsole::getImages).
+                put("/console/image-list", imageListConsole::updateImages).
+                post("/console/image-list/upload", imageListConsole::uploadImages);
 
         final SkinConsole skinConsole = beanManager.getReference(SkinConsole.class);
         final Dispatcher.RouterGroup skinConsoleGroup = Dispatcher.group();

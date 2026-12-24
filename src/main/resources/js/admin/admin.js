@@ -30,7 +30,7 @@ var Admin = function () {
   this.register = {}
   // 工具栏下的工具
   this.tools = [
-    '#page-list', '#theme-list', '#link-list', '#preference', '#image-bed',
+    '#page-list', '#theme-list', '#link-list', '#preference', '#image-bed', '#image-list',
     '#user-list', '#plugin-list', '#others', '#category-list', "#staticsite"]
 }
 

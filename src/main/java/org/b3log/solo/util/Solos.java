@@ -458,39 +458,55 @@ public final class Solos {
 
             final String userName = currentUser.optString(User.USER_NAME);
             final String userB3Key = currentUser.optString(UserExt.USER_B3_KEY);
-            if (StringUtils.isBlank(userB3Key)) {
+            return getLd246UploadToken(userName, userB3Key);
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Gets upload token failed", e);
+            return null;
+        }
+    }
+
+    /**
+     * Gets a cached LianDi upload token for the specified user, refreshing it when needed.
+     *
+     * @param userName   the specified user name
+     * @param userB3Key  the specified B3 Key
+     * @return upload token JSON with {@code uploadURL}, {@code uploadToken} and {@code uploadMsg}, or {@code null}
+     */
+    public static synchronized JSONObject getLd246UploadToken(final String userName, final String userB3Key) {
+        if (StringUtils.isBlank(userName) || StringUtils.isBlank(userB3Key)) {
+            return null;
+        }
+
+        // 上传令牌与用户名、B3 Key 绑定；任一变化都必须立即放弃旧缓存，避免改完 B3 Key 后仍返回旧令牌/旧报错
+        final String owner = userName + "\n" + userB3Key;
+        if (!owner.equals(uploadTokenOwner)) {
+            uploadTokenOwner = owner;
+            uploadTokenCheckTime = 0;
+            uploadTokenTime = 0;
+            uploadToken = "";
+            uploadURL = "https://ld246.com/upload/client";
+            uploadMsg = "";
+        }
+
+        final long now = System.currentTimeMillis();
+        if (StringUtils.isNotBlank(uploadToken) && 3600000 >= now - uploadTokenTime) {
+            return new JSONObject().
+                    put(Common.UPLOAD_TOKEN, uploadToken).
+                    put(Common.UPLOAD_URL, uploadURL).
+                    put(Common.UPLOAD_MSG, "");
+        }
+
+        if (15000 >= now - uploadTokenCheckTime) {
+            if (StringUtils.isBlank(uploadToken)) {
                 return null;
             }
+            return new JSONObject().
+                    put(Common.UPLOAD_TOKEN, uploadToken).
+                    put(Common.UPLOAD_URL, uploadURL).
+                    put(Common.UPLOAD_MSG, "");
+        }
 
-            // 上传令牌与用户名、B3 Key 绑定；任一变化都必须立即放弃旧缓存，避免改完 B3 Key 后仍返回旧令牌/旧报错
-            final String owner = userName + "\n" + userB3Key;
-            if (!owner.equals(uploadTokenOwner)) {
-                uploadTokenOwner = owner;
-                uploadTokenCheckTime = 0;
-                uploadTokenTime = 0;
-                uploadToken = "";
-                uploadURL = "https://ld246.com/upload/client";
-                uploadMsg = "";
-            }
-
-            final long now = System.currentTimeMillis();
-            if (StringUtils.isNotBlank(uploadToken) && 3600000 >= now - uploadTokenTime) {
-                return new JSONObject().
-                        put(Common.UPLOAD_TOKEN, uploadToken).
-                        put(Common.UPLOAD_URL, uploadURL).
-                        put(Common.UPLOAD_MSG, "");
-            }
-
-            if (15000 >= now - uploadTokenCheckTime) {
-                if (StringUtils.isBlank(uploadToken)) {
-                    return null;
-                }
-                return new JSONObject().
-                        put(Common.UPLOAD_TOKEN, uploadToken).
-                        put(Common.UPLOAD_URL, uploadURL).
-                        put(Common.UPLOAD_MSG, "");
-            }
-
+        try {
             final JSONObject requestJSON = new JSONObject().put(User.USER_NAME, userName).put(UserExt.USER_B3_KEY, userB3Key);
             final HttpResponse res = HttpRequest.post("https://ld246.com/apis/upload/token").trustAllCerts(true).followRedirects(true).
                     body(requestJSON.toString()).connectionTimeout(3000).timeout(7000).header("User-Agent", Solos.USER_AGENT).send();
