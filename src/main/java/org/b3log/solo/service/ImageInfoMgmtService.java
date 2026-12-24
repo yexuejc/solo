@@ -448,6 +448,69 @@ public class ImageInfoMgmtService {
     }
 
     /**
+     * Migrates images referenced by existing articles into image info records.
+     * <p>
+     * Used by upgrade scripts so that legacy articles written before 4.6.0 also show up in image management.
+     * Idempotent: existing records are reused and only missing ones are added.
+     * </p>
+     *
+     * @return summary JSON
+     */
+    public JSONObject migrateLegacyImages() {
+        final JSONObject ret = new JSONObject();
+        try {
+            final JSONObject articlesResult = articleRepository.get(new Query().setPage(1, 100000));
+            final List<JSONObject> articles = results(articlesResult);
+            final int before = getAll().size();
+            int migratedArticles = 0;
+            final Map<String, String> contents = new LinkedHashMap<>();
+            for (final JSONObject article : articles) {
+                final String articleId = article.optString(Keys.OBJECT_ID);
+                if (StringUtils.isBlank(articleId)) {
+                    continue;
+                }
+                final String content = article.optString(Article.ARTICLE_CONTENT);
+                contents.put(articleId, content);
+                if (StringUtils.isBlank(content) || extractImageURLs(content).isEmpty()) {
+                    continue;
+                }
+                syncArticleImages(articleId, content);
+                migratedArticles++;
+            }
+
+            final List<JSONObject> all = getAll();
+            final Set<String> toUpdate = applyActualUsageAll(all, contents);
+            if (!toUpdate.isEmpty()) {
+                final Transaction transaction = imageInfoRepository.beginTransaction();
+                try {
+                    for (final JSONObject image : all) {
+                        if (toUpdate.contains(image.optString(Keys.OBJECT_ID))) {
+                            imageInfoRepository.update(image.optString(Keys.OBJECT_ID), image);
+                        }
+                    }
+                    transaction.commit();
+                } catch (final Exception e) {
+                    if (transaction.isActive()) {
+                        transaction.rollback();
+                    }
+                    throw e;
+                }
+            }
+
+            final int after = all.size();
+            ret.put("succ", true);
+            ret.put("articles", migratedArticles);
+            ret.put("added", after - before);
+            ret.put("total", after);
+        } catch (final Exception e) {
+            LOGGER.log(Level.ERROR, "Migrates legacy article images failed", e);
+            ret.put("succ", false);
+            ret.put("msg", "迁移旧文章图片失败：" + e.getMessage());
+        }
+        return ret;
+    }
+
+    /**
      * Checks every stored image against all articles and updates its usage status.
      *
      * @return summary JSON

@@ -21,6 +21,7 @@ import org.b3log.latke.repository.jdbc.util.Connections;
 import org.b3log.solo.model.ImageInfo;
 import org.b3log.solo.model.Option;
 import org.b3log.solo.repository.OptionRepository;
+import org.b3log.solo.service.ImageInfoMgmtService;
 import org.b3log.solo.util.ImageInfoTable;
 import org.b3log.solo.util.Statics;
 import org.json.JSONObject;
@@ -28,7 +29,7 @@ import org.json.JSONObject;
 import java.sql.Connection;
 
 /**
- * Upgrade script from v4.5.0 to v4.6.0.
+ * Upgrade script from v4.5.1 to v4.6.0.
  *
  * @author maxf
  * @since 4.6.0
@@ -41,18 +42,24 @@ public final class V450_460 {
     private static final Logger LOGGER = LogManager.getLogger(V450_460.class);
 
     /**
-     * Performs upgrade from v4.5.0 to v4.6.0.
+     * Performs upgrade from v4.5.1 to v4.6.0.
      *
      * @throws Exception upgrade fails
      */
     public static void perform() throws Exception {
-        final String fromVer = "4.5.0";
+        final String fromVer = "4.5.1";
         final String toVer = "4.6.0";
         LOGGER.log(Level.INFO, "Upgrading from version [" + fromVer + "] to version [" + toVer + "]....");
         final BeanManager beanManager = BeanManager.getInstance();
         final OptionRepository optionRepository = beanManager.getReference(OptionRepository.class);
         try (final Connection conn = Connections.getConnection()) {
             ImageInfoTable.ensureTable(conn, Latkes.getLocalProperty("jdbc.tablePrefix") + "_" + ImageInfo.IMAGE_INFO);
+        }
+
+        final JSONObject migrateResult = beanManager.getReference(ImageInfoMgmtService.class).migrateLegacyImages();
+        LOGGER.log(Level.INFO, "Migrated legacy article images [" + migrateResult + "]");
+        if (!migrateResult.optBoolean("succ")) {
+            throw new Exception("Migrate legacy article images failed: " + migrateResult.optString("msg"));
         }
 
         final Transaction transaction = optionRepository.beginTransaction();
