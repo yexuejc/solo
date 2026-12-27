@@ -41,6 +41,7 @@ import java.util.Map;
  * Image management console request processing.
  *
  * @author maxf
+ * @since 4.6.0
  */
 @Singleton
 public class ImageListConsole {

@@ -87,10 +87,19 @@ public final class Server extends BaseServer {
         ctx.updateLoggers();
     }
 
+    /**
+     * String writer which caps its internal buffer to avoid unbounded log output.
+     *
+     * @author Liang Ding
+     * @since 3.7.0
+     */
     public static class TailStringWriter extends StringWriter {
 
         private final AtomicInteger count = new AtomicInteger();
 
+        /**
+         * Flushes the writer and resets the buffer when the flush count reaches the threshold.
+         */
         @Override
         public void flush() {
             super.flush();
@@ -411,6 +420,9 @@ public final class Server extends BaseServer {
         }
     }
 
+    /**
+     * Registers request handlers and routes all console and index processors.
+     */
     public static void routeProcessors() {
         Dispatcher.startRequestHandler = new BeforeRequestHandler();
         Dispatcher.HANDLERS.add(1, new SkinHandler());

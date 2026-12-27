@@ -64,6 +64,7 @@ import java.util.function.Consumer;
  * downloads to local image bed, and switches article image links between beds.
  *
  * @author maxf
+ * @since 4.6.0
  */
 @Singleton
 public class ImageInfoMgmtService {

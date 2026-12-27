@@ -47,6 +47,7 @@ import java.util.UUID;
  * Local image bed upload and serving processor.
  *
  * @author maxf
+ * @since 4.5.0
  */
 @Singleton
 public class LocalUploadProcessor {

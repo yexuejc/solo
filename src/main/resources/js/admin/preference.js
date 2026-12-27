@@ -79,7 +79,7 @@ admin.preference = {
         admin.preference.locale = preference.localeString
 
         // sign
-        var signs = eval('(' + preference.signs + ')')
+        var signs = JSON.parse(preference.signs)
         for (var j = 1; j < signs.length; j++) {
           $('#preferenceSign' + j).val(signs[j].signHTML)
         }

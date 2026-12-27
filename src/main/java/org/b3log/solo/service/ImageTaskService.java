@@ -37,6 +37,7 @@ import java.util.concurrent.Executors;
  * image bed.
  *
  * @author maxf
+ * @since 4.6.3
  */
 @Singleton
 public class ImageTaskService {
@@ -171,22 +172,6 @@ public class ImageTaskService {
             list.put(task.snapshot());
         }
         return new JSONObject().put("tasks", list).put("running", running);
-    }
-
-    /**
-     * Gets a task snapshot by id.
-     *
-     * @param taskId the specified task id
-     * @return task snapshot, or {@code null}
-     */
-    public JSONObject getTask(final String taskId) {
-        if (StringUtils.isBlank(taskId)) {
-            return null;
-        }
-        synchronized (lock) {
-            final Task task = tasks.get(taskId);
-            return null == task ? null : task.snapshot();
-        }
     }
 
     private void trimTasks() {

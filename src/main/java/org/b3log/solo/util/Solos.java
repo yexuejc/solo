@@ -649,7 +649,6 @@ public final class Solos {
      *
      * @param request  the specified request
      * @param response the specified response
-     * @return {@code true} if succeed, otherwise returns {@code false}
      */
     public static void logout(final Request request, final Response response) {
         if (null != response) {

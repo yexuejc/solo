@@ -23,6 +23,7 @@ import java.util.Base64;
  * Password hashing utilities (PBKDF2WithHmacSHA256).
  *
  * @author maxf
+ * @since 4.5.0
  */
 public final class Passwords {
 
