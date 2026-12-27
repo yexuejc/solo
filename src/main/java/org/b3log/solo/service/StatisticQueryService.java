@@ -52,6 +52,12 @@ public class StatisticQueryService {
     private ArticleRepository articleRepository;
 
     /**
+     * Article statistics service.
+     */
+    @Inject
+    private ArticleStatService articleStatService;
+
+    /**
      * Gets the online visitor count.
      *
      * @return online visitor count
@@ -70,6 +76,8 @@ public class StatisticQueryService {
             final JSONObject ret = optionQueryService.getOptions(Option.CATEGORY_C_STATISTIC);
             final long publishedArticleCount = articleRepository.count(new Query().setFilter(new PropertyFilter(Article.ARTICLE_STATUS, FilterOperator.EQUAL, Article.ARTICLE_STATUS_C_PUBLISHED)));
             ret.put(Option.ID_T_STATISTIC_PUBLISHED_ARTICLE_COUNT, publishedArticleCount);
+            // Total blog views are calculated from the local article view counts (which already include merged ld246 counts)
+            ret.put(Option.ID_C_STATISTIC_BLOG_VIEW_COUNT, articleStatService.getTotalViewCount());
 
             return ret;
         } catch (final Exception e) {

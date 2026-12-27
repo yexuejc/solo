@@ -174,6 +174,7 @@ public class InitService {
             if (userTableExist && optionTableExist) {
                 ensureUserPasswordHashColumn(chk, tablePrefix + User.USER);
                 ImageInfoTable.ensureTable(chk, tablePrefix + ImageInfo.IMAGE_INFO);
+                ArticleStatService.ensureColumns(chk);
                 return;
             }
         } catch (final Exception e) {

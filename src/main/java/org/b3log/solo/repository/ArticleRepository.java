@@ -63,6 +63,18 @@ public class ArticleRepository extends AbstractRepository {
     @Override
     public String add(final JSONObject article) throws RepositoryException {
         validateArticleProperties(article);
+        if (!article.has(Article.ARTICLE_VIEW_COUNT)) {
+            article.put(Article.ARTICLE_VIEW_COUNT, 0);
+        }
+        if (!article.has(Article.ARTICLE_VIEW_COUNT_LD)) {
+            article.put(Article.ARTICLE_VIEW_COUNT_LD, 0);
+        }
+        if (!article.has(Article.ARTICLE_COMMENT_COUNT)) {
+            article.put(Article.ARTICLE_COMMENT_COUNT, 0);
+        }
+        if (!article.has(Article.ARTICLE_COMMENT_COUNT_LD)) {
+            article.put(Article.ARTICLE_COMMENT_COUNT_LD, 0);
+        }
 
         return super.add(article);
     }

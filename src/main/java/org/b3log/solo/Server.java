@@ -66,7 +66,7 @@ public final class Server extends BaseServer {
     /**
      * Solo version.
      */
-    public static final String VERSION = "4.6.3";
+    public static final String VERSION = "4.6.4";
 
     /**
      * In-Memory tail logger writer.
@@ -444,7 +444,11 @@ public final class Server extends BaseServer {
                 get("/articles/authors/{author}", articleProcessor::getAuthorsArticlesByPage).
                 get("/authors/{author}", articleProcessor::showAuthorArticles).
                 get("/archives/{yyyy}/{MM}", articleProcessor::showArchiveArticles).
-                get("/article", articleProcessor::showArticle);
+                get("/article", articleProcessor::showArticle).
+                post("/article/view/inc", articleProcessor::incArticleView).
+                post("/article/comment/inc", articleProcessor::incArticleComment).
+                post("/article/comment/dec", articleProcessor::decArticleComment).
+                post("/article/stats", articleProcessor::getArticleStats);
 
         final B3Receiver b3Receiver = beanManager.getReference(B3Receiver.class);
         final Dispatcher.RouterGroup b3Group = Dispatcher.group();

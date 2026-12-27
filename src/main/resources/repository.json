@@ -427,6 +427,26 @@
           "name": "articleStatus",
           "type": "int",
           "description": "文章状态，0：已发布，1：草稿"
+        },
+        {
+          "name": "articleViewCount",
+          "type": "int",
+          "description": "文章浏览量"
+        },
+        {
+          "name": "articleViewCountLd",
+          "type": "int",
+          "description": "文章链滴合并基线浏览量"
+        },
+        {
+          "name": "articleCommentCount",
+          "type": "int",
+          "description": "文章评论数"
+        },
+        {
+          "name": "articleCommentCountLd",
+          "type": "int",
+          "description": "文章链滴合并基线评论数"
         }
       ]
     },

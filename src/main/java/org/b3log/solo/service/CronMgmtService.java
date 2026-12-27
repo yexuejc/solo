@@ -74,6 +74,12 @@ public class CronMgmtService {
     private UserMgmtService userMgmtService;
 
     /**
+     * Article statistics service.
+     */
+    @Inject
+    private ArticleStatService articleStatService;
+
+    /**
      * Start all cron tasks.
      */
     public void start() {
@@ -115,6 +121,16 @@ public class CronMgmtService {
             }
         }, delay, 1000 * 60 * 60 * 24, TimeUnit.MILLISECONDS);
         delay += 2000;
+
+        SCHEDULED_EXECUTOR_SERVICE.scheduleAtFixedRate(() -> {
+            try {
+                articleStatService.syncFromLdCounts();
+            } catch (final Exception e) {
+                LOGGER.log(Level.ERROR, "Executes cron failed", e);
+            } finally {
+                Stopwatchs.release();
+            }
+        }, delay + 1000L * 60 * 5, 1000L * 60 * 60 * 6, TimeUnit.MILLISECONDS);
     }
 
     /**

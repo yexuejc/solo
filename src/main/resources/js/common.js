@@ -11,7 +11,7 @@
  */
 import $ from 'jquery'
 import NProgress from 'nprogress'
-import Uvstat from 'uvstat'
+import Uvstat from './stat'
 import pjax from './pjax'
 import Vcomment from 'vcmt'
 
@@ -305,6 +305,54 @@ window.Util = {
       return valA.localeCompare(valB)
     }))
   },
+  /**
+   * 监听 vcomment 的评论提交/删除请求，成功后同步本地评论数
+   */
+  hookVcommentRequests: function () {
+    if (window.__soloVcommentHooked || !window.XMLHttpRequest) {
+      return
+    }
+    window.__soloVcommentHooked = true
+    const XHR = window.XMLHttpRequest
+    const origOpen = XHR.prototype.open
+    const origSend = XHR.prototype.send
+    XHR.prototype.open = function (method, url) {
+      this.__soloMethod = (method || '').toUpperCase()
+      this.__soloUrl = typeof url === 'string' ? url : (url && url.href) || String(url || '')
+      return origOpen.apply(this, arguments)
+    }
+    XHR.prototype.send = function () {
+      const xhr = this
+      const method = xhr.__soloMethod
+      const url = xhr.__soloUrl || ''
+      if ((method === 'POST' || method === 'DELETE') && url.indexOf('/apis/vcomment') > -1) {
+        xhr.addEventListener('load', () => {
+          try {
+            if (xhr.status < 200 || xhr.status >= 300) {
+              return
+            }
+            const res = JSON.parse(xhr.responseText)
+            if (!res || 0 !== res.code) {
+              return
+            }
+            const vcomment = document.getElementById('vcomment')
+            const postId = vcomment && vcomment.getAttribute('data-postid')
+            if (!postId || !Util.uvstat) {
+              return
+            }
+            if (method === 'POST' && /\/apis\/vcomment\/?(\?.*)?$/.test(url)) {
+              Util.uvstat.changeComment(postId, 1)
+            } else if (method === 'DELETE' && /\/apis\/vcomment\/[^/?]+/.test(url)) {
+              Util.uvstat.changeComment(postId, -1)
+            }
+          } catch (e) {
+            // 非 JSON 响应，忽略
+          }
+        })
+      }
+      return origSend.apply(this, arguments)
+    }
+  },
   loadVditor: function (cb) {
     if (typeof Vditor === "undefined") {
       $.ajax({
@@ -355,6 +403,7 @@ window.Util = {
 
 (() => {
   Util.skinPreview()
+  Util.hookVcommentRequests()
   Util.initViewCnt(window.utilOptions)
   if (typeof Vditor !== 'function' && location.pathname !== "/admin-index.do") {
     Util.loadVditor()
