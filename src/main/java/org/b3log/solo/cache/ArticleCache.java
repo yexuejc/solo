@@ -96,6 +96,19 @@ public class ArticleCache {
     }
 
     /**
+     * Removes an article by the specified article id and permalink.
+     *
+     * @param id        the specified article id
+     * @param permalink the specified article permalink
+     */
+    public void removeArticle(final String id, final String permalink) {
+        idCache.remove(id);
+        if (null != permalink) {
+            permalinkCache.remove(permalink);
+        }
+    }
+
+    /**
      * Clears all cached data.
      */
     public void clear() {

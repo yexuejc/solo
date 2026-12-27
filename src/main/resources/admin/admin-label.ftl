@@ -75,6 +75,8 @@
     Label.notFoundLabel = "${notFoundLabel}"
     Label.paramSettingsLabel = "${paramSettingsLabel}"
     Label.nonNegativeIntegerOnlyLabel = "${nonNegativeIntegerOnlyLabel}"
+    Label.statSyncIntervalMinutesLabel = "${statSyncIntervalMinutesLabel}"
+    Label.statSyncIntervalInvalidLabel = "${statSyncIntervalInvalidLabel}"
     Label.indexTagDisplayCntLabel = "${indexTagDisplayCntLabel}"
     Label.pageSizeLabel = "${pageSizeLabel}"
     Label.windowSizeLabel = "${windowSizeLabel}"

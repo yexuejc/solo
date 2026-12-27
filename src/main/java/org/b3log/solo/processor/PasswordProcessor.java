@@ -39,6 +39,7 @@ import java.net.URL;
  * Local username/password authentication processor.
  *
  * @author maxf
+ * @since 4.5.0
  */
 @Singleton
 public class PasswordProcessor {
@@ -170,14 +171,14 @@ public class PasswordProcessor {
      * @param context the specified context
      */
     public void changePassword(final RequestContext context) {
-        final JSONObject ret = Solos.newSucc();
-        context.renderJSONPretty(ret);
-
         final JSONObject currentUser = Solos.getCurrentUser(context);
         if (null == currentUser) {
             context.sendError(401);
             return;
         }
+
+        final JSONObject ret = Solos.newSucc();
+        context.renderJSONPretty(ret);
 
         final JSONObject requestJSON = context.requestJSON();
         final String oldPassword = requestJSON.optString("oldPassword");
@@ -237,7 +238,9 @@ public class PasswordProcessor {
         try {
             final URL url = new URL(link);
             final URL serveURL = new URL(Latkes.getServePath());
-            return StringUtils.equals(url.getHost(), serveURL.getHost()) && url.getPort() == serveURL.getPort();
+            return StringUtils.equals(url.getProtocol(), serveURL.getProtocol())
+                    && StringUtils.equals(url.getHost(), serveURL.getHost())
+                    && url.getPort() == serveURL.getPort();
         } catch (final Exception e) {
             return false;
         }

@@ -19,6 +19,7 @@ import org.b3log.solo.model.ImageInfo;
  * Image info repository.
  *
  * @author maxf
+ * @since 4.6.0
  */
 @Repository
 public class ImageInfoRepository extends AbstractRepository {

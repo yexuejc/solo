@@ -47,6 +47,7 @@ import java.nio.file.Paths;
  * </p>
  *
  * @author maxf
+ * @since 4.5.0
  */
 @Singleton
 public class ImageBedConsole {

@@ -132,6 +132,26 @@ public final class Article {
      */
     public static final String ARTICLE_STATUS = "articleStatus";
 
+    /**
+     * Key of article view count.
+     */
+    public static final String ARTICLE_VIEW_COUNT = "articleViewCount";
+
+    /**
+     * Key of last merged ld246 baseline view count.
+     */
+    public static final String ARTICLE_VIEW_COUNT_LD = "articleViewCountLd";
+
+    /**
+     * Key of article comment count.
+     */
+    public static final String ARTICLE_COMMENT_COUNT = "articleCommentCount";
+
+    /**
+     * Key of last merged ld246 baseline comment count.
+     */
+    public static final String ARTICLE_COMMENT_COUNT_LD = "articleCommentCountLd";
+
     //// Status constants
 
     /**

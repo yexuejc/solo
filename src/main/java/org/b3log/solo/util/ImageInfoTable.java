@@ -29,6 +29,7 @@ import java.sql.Statement;
  * </p>
  *
  * @author maxf
+ * @since 4.6.0
  */
 public final class ImageInfoTable {
 

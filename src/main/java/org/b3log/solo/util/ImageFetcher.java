@@ -21,10 +21,8 @@ import org.apache.logging.log4j.Logger;
 import java.io.IOException;
 import java.net.MalformedURLException;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.HashSet;
-import java.util.Locale;
 import java.util.Set;
 
 /**
@@ -32,6 +30,7 @@ import java.util.Set;
  * legacy image URLs (e.g. {@code img.hacpai.com} 301 to {@code b3logfile.com}) can be downloaded.
  * The final response is validated to be an image before its bytes are returned.
  *
+ * @author maxf
  * @since 4.6.3
  */
 public final class ImageFetcher {
@@ -56,7 +55,15 @@ public final class ImageFetcher {
     }
 
     /**
+     * Maximum allowed size of a downloaded image (20MB).
+     */
+    public static final int MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+    /**
      * Fetched image result.
+     *
+     * @author maxf
+     * @since 4.6.3
      */
     public static final class ImageResult {
 
@@ -137,7 +144,19 @@ public final class ImageFetcher {
                 if (200 != status) {
                     throw new IllegalStateException("下载返回状态码 " + status);
                 }
+                final String contentLength = StringUtils.trimToEmpty(res.header("Content-Length"));
+                if (StringUtils.isNotBlank(contentLength)) {
+                    try {
+                        if (Long.parseLong(contentLength) > MAX_IMAGE_BYTES) {
+                            throw new IllegalStateException("图片超过 " + (MAX_IMAGE_BYTES / (1024 * 1024)) + "MB 限制");
+                        }
+                    } catch (final NumberFormatException ignored) {
+                    }
+                }
                 final byte[] bytes = res.bodyBytes();
+                if (null == bytes || bytes.length > MAX_IMAGE_BYTES) {
+                    throw new IllegalStateException("图片超过 " + (MAX_IMAGE_BYTES / (1024 * 1024)) + "MB 限制");
+                }
                 final String contentType = StringUtils.trimToEmpty(res.contentType());
                 if (!isImage(bytes, contentType)) {
                     throw new IllegalStateException("返回内容不是图片" +
@@ -163,11 +182,6 @@ public final class ImageFetcher {
         }
         if (hasImageMagic(bytes)) {
             return true;
-        }
-        final String ct = StringUtils.lowerCase(StringUtils.substringBefore(StringUtils.trimToEmpty(contentType), ";"));
-        if ("image/svg+xml".equals(ct)) {
-            final String head = new String(bytes, 0, Math.min(bytes.length, 1024), StandardCharsets.UTF_8).trim().toLowerCase(Locale.ROOT);
-            return head.contains("<svg");
         }
         return false;
     }

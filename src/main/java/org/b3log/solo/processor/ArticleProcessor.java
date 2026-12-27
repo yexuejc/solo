@@ -45,6 +45,7 @@ import org.b3log.solo.util.Markdowns;
 import org.b3log.solo.util.Skins;
 import org.b3log.solo.util.Solos;
 import org.b3log.solo.util.StatusCodes;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import org.jsoup.Jsoup;
 
@@ -119,6 +120,12 @@ public class ArticleProcessor {
      */
     @Inject
     private EventManager eventManager;
+
+    /**
+     * Article statistics service.
+     */
+    @Inject
+    private ArticleStatService articleStatService;
 
     /**
      * Markdowns.
@@ -649,6 +656,8 @@ public class ArticleProcessor {
 
         final String articleId = article.optString(Keys.OBJECT_ID);
         LOGGER.log(Level.DEBUG, "Article [id={}]", articleId);
+        article.put(Article.ARTICLE_VIEW_COUNT, article.optInt(Article.ARTICLE_VIEW_COUNT, 0));
+        article.put(Article.ARTICLE_COMMENT_COUNT, article.optInt(Article.ARTICLE_COMMENT_COUNT, 0));
 
         final AbstractFreeMarkerRenderer renderer = new SkinRenderer(context, "article.ftl");
 
@@ -815,6 +824,143 @@ public class ArticleProcessor {
         }
         dataModel.put(ArchiveDate.ARCHIVE_DATE, archiveDate);
         return ret;
+    }
+
+    /**
+     * Increments the view count of the published article matching the current page URL.
+     * <p>
+     * Request body: {@code {"url": "https://..."}} (optional, defaults to the {@code Referer} header).
+     * Bots and static site generation are ignored.
+     * </p>
+     *
+     * @param context the specified request context
+     */
+    public void incArticleView(final RequestContext context) {
+        if (Solos.GEN_STATIC_SITE || Solos.isBot(context.getRequest())) {
+            final JSONObject result = new JSONObject();
+            result.put(Keys.CODE, StatusCodes.SUCC);
+            result.put(Keys.MSG, "");
+            result.put(Common.DATA, new JSONObject().put("count", 0).put("incremented", false));
+            context.renderJSON(result);
+            return;
+        }
+        final JSONObject body = requestJSONQuietly(context);
+        String url = paramOf(context, body, "url");
+        if (StringUtils.isBlank(url)) {
+            url = context.header("referer");
+        }
+        context.renderJSON(articleStatService.incrementViewCount(url));
+    }
+
+    /**
+     * Increments the comment count of the published article after a comment has been posted.
+     * <p>
+     * Request body: {@code {"id": "articleId"}} or {@code {"url": "https://..."}}.
+     * </p>
+     *
+     * @param context the specified request context
+     */
+    public void incArticleComment(final RequestContext context) {
+        final JSONObject body = requestJSONQuietly(context);
+        final String target = paramOf(context, body, "id", "url");
+        context.renderJSON(articleStatService.incrementCommentCount(target));
+    }
+
+    /**
+     * Decrements the comment count of the published article after a comment has been removed.
+     * <p>
+     * Request body: {@code {"id": "articleId"}} or {@code {"url": "https://..."}}.
+     * </p>
+     *
+     * @param context the specified request context
+     */
+    public void decArticleComment(final RequestContext context) {
+        final JSONObject body = requestJSONQuietly(context);
+        final String target = paramOf(context, body, "id", "url");
+        context.renderJSON(articleStatService.decrementCommentCount(target));
+    }
+
+    /**
+     * Gets article view counts and comment counts.
+     * <p>
+     * Request body: {@code {"urls": ["https://..."], "ids": ["articleId"]}}. Items may also be objects such as
+     * {@code {"url": "..."}} / {@code {"id": "..."}}.
+     * </p>
+     *
+     * @param context the specified request context
+     */
+    public void getArticleStats(final RequestContext context) {
+        final JSONArray urlItems = new JSONArray();
+        final JSONArray idItems = new JSONArray();
+        final JSONObject body = requestJSONQuietly(context);
+        final JSONArray urls = body.optJSONArray("urls");
+        if (null != urls) {
+            for (int i = 0; i < urls.length(); i++) {
+                final Object item = urls.opt(i);
+                String url = null;
+                if (item instanceof String) {
+                    url = (String) item;
+                } else if (item instanceof JSONObject) {
+                    url = ((JSONObject) item).optString("url");
+                }
+                if (StringUtils.isNotBlank(url)) {
+                    urlItems.put(new JSONObject().put("url", url));
+                }
+            }
+        }
+        final JSONArray ids = body.optJSONArray("ids");
+        if (null != ids) {
+            for (int i = 0; i < ids.length(); i++) {
+                final Object item = ids.opt(i);
+                String id = null;
+                if (item instanceof String) {
+                    id = (String) item;
+                } else if (item instanceof JSONObject) {
+                    id = ((JSONObject) item).optString("id");
+                }
+                if (StringUtils.isNotBlank(id)) {
+                    idItems.put(new JSONObject().put("id", id));
+                }
+            }
+        }
+        final String urlParam = context.param("url");
+        if (0 == urlItems.length() && StringUtils.isNotBlank(urlParam)) {
+            urlItems.put(new JSONObject().put("url", urlParam));
+        }
+        final String idParam = context.param("id");
+        if (0 == idItems.length() && StringUtils.isNotBlank(idParam)) {
+            idItems.put(new JSONObject().put("id", idParam));
+        }
+
+        context.renderJSON(articleStatService.getStats(urlItems, idItems));
+    }
+
+    private static JSONObject requestJSONQuietly(final RequestContext context) {
+        try {
+            final JSONObject body = context.requestJSON();
+            return null == body ? new JSONObject() : body;
+        } catch (final Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    private static String paramOf(final RequestContext context, final JSONObject body, final String... keys) {
+        for (final String key : keys) {
+            final String param = context.param(key);
+            if (StringUtils.isNotBlank(param)) {
+                return param;
+            }
+        }
+        if (null != body) {
+            for (final String key : keys) {
+                final String val = body.optString(key);
+                if (StringUtils.isNotBlank(val)) {
+                    return val;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

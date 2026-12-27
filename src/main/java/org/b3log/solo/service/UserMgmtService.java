@@ -56,11 +56,6 @@ public class UserMgmtService {
     private static final Logger LOGGER = LogManager.getLogger(UserMgmtService.class);
 
     /**
-     * Length of hashed password.
-     */
-    private static final int HASHED_PASSWORD_LENGTH = 32;
-
-    /**
      * User repository.
      */
     @Inject

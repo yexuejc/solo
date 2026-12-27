@@ -15,6 +15,7 @@ package org.b3log.solo.model;
  * Image info model.
  *
  * @author maxf
+ * @since 4.6.0
  */
 public final class ImageInfo {
 

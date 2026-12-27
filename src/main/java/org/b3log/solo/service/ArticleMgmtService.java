@@ -863,6 +863,10 @@ public class ArticleMgmtService {
         article.put(ARTICLE_PUT_TOP, oldArticle.getBoolean(ARTICLE_PUT_TOP));
         article.put(ARTICLE_AUTHOR_ID, oldArticle.getString(ARTICLE_AUTHOR_ID));
         article.put(ARTICLE_RANDOM_DOUBLE, Math.random());
+        article.put(Article.ARTICLE_VIEW_COUNT, oldArticle.optInt(Article.ARTICLE_VIEW_COUNT, 0));
+        article.put(Article.ARTICLE_VIEW_COUNT_LD, oldArticle.optInt(Article.ARTICLE_VIEW_COUNT_LD, 0));
+        article.put(Article.ARTICLE_COMMENT_COUNT, oldArticle.optInt(Article.ARTICLE_COMMENT_COUNT, 0));
+        article.put(Article.ARTICLE_COMMENT_COUNT_LD, oldArticle.optInt(Article.ARTICLE_COMMENT_COUNT_LD, 0));
     }
 
     /**

@@ -21,7 +21,9 @@ import org.b3log.solo.util.Solos;
 
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Cron management service.
@@ -42,6 +44,26 @@ public class CronMgmtService {
      * Cron thread pool.
      */
     private static final ScheduledExecutorService SCHEDULED_EXECUTOR_SERVICE = Executors.newScheduledThreadPool(1);
+
+    /**
+     * Initial delay before the first article statistics sync after startup.
+     */
+    private static final long STAT_SYNC_INITIAL_DELAY_MS = 1000L * 60 * 5;
+
+    /**
+     * Whether {@link #start()} has been called.
+     */
+    private volatile boolean started;
+
+    /**
+     * Generation of the article statistics sync schedule, used to cancel stale schedules.
+     */
+    private final AtomicLong statSyncGeneration = new AtomicLong();
+
+    /**
+     * Future of the article statistics sync task.
+     */
+    private ScheduledFuture<?> statSyncFuture;
 
     /**
      * User query service.
@@ -72,6 +94,12 @@ public class CronMgmtService {
      */
     @Inject
     private UserMgmtService userMgmtService;
+
+    /**
+     * Article statistics service.
+     */
+    @Inject
+    private ArticleStatService articleStatService;
 
     /**
      * Start all cron tasks.
@@ -115,12 +143,78 @@ public class CronMgmtService {
             }
         }, delay, 1000 * 60 * 60 * 24, TimeUnit.MILLISECONDS);
         delay += 2000;
+
+        started = true;
+        rescheduleStatSync();
+    }
+
+    /**
+     * Reschedules the ld246 article statistics sync task according to the admin configured interval.
+     * <p>
+     * The interval is stored in the preference option {@code statSyncIntervalMinutes} (0 disables the scheduled
+     * sync). Called on startup and whenever the preference is updated.
+     * </p>
+     */
+    public synchronized void rescheduleStatSync() {
+        final long generation = statSyncGeneration.incrementAndGet();
+        if (null != statSyncFuture) {
+            statSyncFuture.cancel(false);
+            statSyncFuture = null;
+        }
+        if (!started) {
+            return;
+        }
+
+        final int minutes = articleStatService.getSyncIntervalMinutes();
+        if (minutes <= 0) {
+            LOGGER.log(Level.INFO, "Article statistics ld246 sync is disabled");
+            return;
+        }
+        final long intervalMs = minutes * 60_000L;
+        final long delayMs = Math.min(intervalMs, STAT_SYNC_INITIAL_DELAY_MS);
+        LOGGER.log(Level.INFO, "Schedules article statistics ld246 sync [intervalMinutes=" + minutes + ", delayMs=" + delayMs + "]");
+        scheduleStatSync(generation, delayMs);
+    }
+
+    private synchronized void scheduleStatSync(final long generation, final long delayMs) {
+        if (generation != statSyncGeneration.get()) {
+            return;
+        }
+        statSyncFuture = SCHEDULED_EXECUTOR_SERVICE.schedule(() -> {
+            try {
+                if (generation != statSyncGeneration.get()) {
+                    return;
+                }
+                articleStatService.syncFromLdCounts();
+            } catch (final Exception e) {
+                LOGGER.log(Level.ERROR, "Executes cron failed", e);
+            } finally {
+                Stopwatchs.release();
+            }
+
+            if (generation != statSyncGeneration.get()) {
+                return;
+            }
+            final int minutes = articleStatService.getSyncIntervalMinutes();
+            if (minutes <= 0) {
+                return;
+            }
+            scheduleStatSync(generation, minutes * 60_000L);
+        }, delayMs, TimeUnit.MILLISECONDS);
     }
 
     /**
      * Stop all cron tasks.
      */
     public void stop() {
+        started = false;
+        synchronized (this) {
+            statSyncGeneration.incrementAndGet();
+            if (null != statSyncFuture) {
+                statSyncFuture.cancel(false);
+                statSyncFuture = null;
+            }
+        }
         SCHEDULED_EXECUTOR_SERVICE.shutdown();
     }
 }

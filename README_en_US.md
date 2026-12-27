@@ -278,6 +278,7 @@ Otherwise, "Latke configuration error" or abnormal style may appear on the acces
 * [Solo 4.6.1 release notes: migrate images referenced by existing articles into image management](docs/v4.6.1.md)
 * [Solo 4.6.2 release notes: frontend dependency security update](docs/v4.6.2.md)
 * [Solo 4.6.3 release notes: image fixing, async switching and other image bed](docs/v4.6.3.md)
+* [Solo 4.6.4 release notes: local view/comment counters merged with historical ld246 data](docs/v4.6.4.md)
 
 ## 🏘️ Community
 

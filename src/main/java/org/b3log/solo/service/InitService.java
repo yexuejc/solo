@@ -174,6 +174,8 @@ public class InitService {
             if (userTableExist && optionTableExist) {
                 ensureUserPasswordHashColumn(chk, tablePrefix + User.USER);
                 ImageInfoTable.ensureTable(chk, tablePrefix + ImageInfo.IMAGE_INFO);
+                ArticleStatService.ensureColumns(chk);
+                ensureStatSyncIntervalOption();
                 return;
             }
         } catch (final Exception e) {
@@ -221,6 +223,34 @@ public class InitService {
             } catch (final Exception ex) {
                 LOGGER.log(Level.WARN, "Adds column userPasswordHash failed [table=" + tableName + "]", ex);
             }
+        }
+    }
+
+    /**
+     * Ensures the preference option storing the ld246 statistics sync interval exists (idempotent).
+     */
+    private void ensureStatSyncIntervalOption() {
+        try {
+            if (null != optionRepository.get(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES)) {
+                return;
+            }
+            final Transaction transaction = optionRepository.beginTransaction();
+            try {
+                final JSONObject opt = new JSONObject();
+                opt.put(Keys.OBJECT_ID, Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+                opt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+                opt.put(Option.OPTION_VALUE, DefaultPreference.DEFAULT_STAT_SYNC_INTERVAL_MINUTES);
+                optionRepository.add(opt);
+                transaction.commit();
+                LOGGER.log(Level.INFO, "Added default preference option [" + Option.ID_C_STAT_SYNC_INTERVAL_MINUTES + "]");
+            } catch (final Exception e) {
+                if (transaction.isActive()) {
+                    transaction.rollback();
+                }
+                throw e;
+            }
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Ensures stat sync interval option failed", e);
         }
     }
 
@@ -522,6 +552,12 @@ public class InitService {
         githubPATOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
         githubPATOpt.put(Option.OPTION_VALUE, "");
         optionRepository.add(githubPATOpt);
+
+        final JSONObject statSyncIntervalMinutesOpt = new JSONObject();
+        statSyncIntervalMinutesOpt.put(Keys.OBJECT_ID, Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+        statSyncIntervalMinutesOpt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+        statSyncIntervalMinutesOpt.put(Option.OPTION_VALUE, DefaultPreference.DEFAULT_STAT_SYNC_INTERVAL_MINUTES);
+        optionRepository.add(statSyncIntervalMinutesOpt);
 
         final JSONObject pullGitHubOpt = new JSONObject();
         pullGitHubOpt.put(Keys.OBJECT_ID, Option.ID_C_PULL_GITHUB);

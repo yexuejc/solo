@@ -119,6 +119,11 @@ public final class Option {
     public static final String ID_C_GITHUB_PAT = "githubPAT";
 
     /**
+     * Key of interval in minutes for syncing article view/comment counts from ld246 (0 disables the scheduled sync).
+     */
+    public static final String ID_C_STAT_SYNC_INTERVAL_MINUTES = "statSyncIntervalMinutes";
+
+    /**
      * Key of enable sync (pull) GitHub. 拉取并展示仓库 https://ld246.com/article/1557238327458
      * https://github.com/b3log/solo/issues/12825
      */
@@ -527,6 +532,11 @@ public final class Option {
          * Default feed output entry count.
          */
         public static final int DEFAULT_FEED_OUTPUT_CNT = 10;
+
+        /**
+         * Default interval in minutes for syncing article view/comment counts from ld246.
+         */
+        public static final String DEFAULT_STAT_SYNC_INTERVAL_MINUTES = "360";
 
         static {
             final JSONArray signs = new JSONArray();

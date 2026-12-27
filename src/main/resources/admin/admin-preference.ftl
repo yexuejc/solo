@@ -163,6 +163,10 @@
                     ${feedOutputCnt1Label}
                     <input id="feedOutputCnt" class="normalInput" type="text"/>
                 </label>
+                <label>
+                    ${statSyncIntervalMinutes1Label}
+                    <input id="statSyncIntervalMinutes" class="normalInput" type="text"/>
+                </label>
             </div>
         </div>
         <button class="fn__right" onclick="admin.preference.update()">${updateLabel}</button>
