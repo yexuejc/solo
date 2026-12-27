@@ -11,6 +11,7 @@
  */
 package org.b3log.solo.processor.console;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -23,6 +24,7 @@ import org.b3log.latke.service.LangPropsService;
 import org.b3log.latke.service.ServiceException;
 import org.b3log.solo.model.Option;
 import org.b3log.solo.model.Sign;
+import org.b3log.solo.service.ArticleStatService;
 import org.b3log.solo.service.OptionMgmtService;
 import org.b3log.solo.service.OptionQueryService;
 import org.b3log.solo.service.PreferenceMgmtService;
@@ -184,6 +186,11 @@ public class PreferenceConsole {
             }
             preference.put(Option.ID_C_FOOTER_CONTENT, footerContent);
 
+            if (StringUtils.isBlank(preference.optString(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES))) {
+                preference.put(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES,
+                        Option.DefaultPreference.DEFAULT_STAT_SYNC_INTERVAL_MINUTES);
+            }
+
             final JSONObject ret = new JSONObject();
             renderer.setJSONObject(ret);
             ret.put(Option.CATEGORY_C_PREFERENCE, preference);
@@ -338,6 +345,23 @@ public class PreferenceConsole {
                     .append(langPropsService.get("nonNegativeIntegerOnlyLabel"));
             responseObject.put(Keys.MSG, errMsgBuilder.toString());
             return true;
+        }
+
+        if (preference.has(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES)) {
+            input = preference.optString(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+            boolean valid = false;
+            try {
+                final int minutes = Integer.parseInt(StringUtils.trimToEmpty(input));
+                valid = 0 <= minutes && minutes <= ArticleStatService.MAX_SYNC_INTERVAL_MINUTES;
+            } catch (final Exception e) {
+                valid = false;
+            }
+            if (!valid) {
+                errMsgBuilder.append(langPropsService.get("statSyncIntervalMinutesLabel")).append("]  ")
+                        .append(langPropsService.get("statSyncIntervalInvalidLabel"));
+                responseObject.put(Keys.MSG, errMsgBuilder.toString());
+                return true;
+            }
         }
         return false;
     }

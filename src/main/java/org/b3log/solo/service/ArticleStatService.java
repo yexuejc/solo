@@ -87,6 +87,11 @@ public class ArticleStatService {
      */
     public static final String OPTION_ID_STAT_VIEW_MERGE_CUTOFF = "statViewMergeCutoff";
 
+    /**
+     * Maximum allowed interval in minutes for syncing ld246 statistics (7 days).
+     */
+    public static final int MAX_SYNC_INTERVAL_MINUTES = 10080;
+
     private static final int CONNECT_TIMEOUT_MS = 5000;
 
     private static final int READ_TIMEOUT_MS = 15000;
@@ -194,6 +199,66 @@ public class ArticleStatService {
             return Long.parseLong(StringUtils.trimToEmpty(option.optString(Option.OPTION_VALUE)));
         } catch (final Exception e) {
             return 0L;
+        }
+    }
+
+    /**
+     * Gets the configured interval in minutes for syncing ld246 article statistics.
+     * <p>
+     * {@code 0} means the scheduled sync is disabled. Missing or invalid values fall back to the default of 360
+     * minutes (6 hours).
+     * </p>
+     *
+     * @return sync interval in minutes, between 0 and {@link #MAX_SYNC_INTERVAL_MINUTES}
+     */
+    public int getSyncIntervalMinutes() {
+        try {
+            final JSONObject option = optionQueryService.getOptionById(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+            if (null == option) {
+                return normalizeSyncIntervalMinutes(null);
+            }
+
+            return normalizeSyncIntervalMinutes(option.optString(Option.OPTION_VALUE));
+        } catch (final Exception e) {
+            return normalizeSyncIntervalMinutes(null);
+        }
+    }
+
+    /**
+     * Normalizes the specified sync interval input (minutes).
+     *
+     * @param input the specified input
+     * @return integer between 0 and {@link #MAX_SYNC_INTERVAL_MINUTES}, or the default 360 if the input is invalid
+     */
+    public static int normalizeSyncIntervalMinutes(final String input) {
+        final int defaultMinutes = Integer.parseInt(Option.DefaultPreference.DEFAULT_STAT_SYNC_INTERVAL_MINUTES);
+        try {
+            final int minutes = Integer.parseInt(StringUtils.trimToEmpty(input));
+            if (minutes < 0) {
+                return defaultMinutes;
+            }
+
+            return Math.min(MAX_SYNC_INTERVAL_MINUTES, minutes);
+        } catch (final Exception e) {
+            return defaultMinutes;
+        }
+    }
+
+    /**
+     * Ensures the preference option storing the ld246 statistics sync interval exists (idempotent).
+     */
+    public void ensureSyncIntervalOptionIfAbsent() {
+        try {
+            if (null != optionQueryService.getOptionById(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES)) {
+                return;
+            }
+            final JSONObject option = new JSONObject();
+            option.put(Keys.OBJECT_ID, Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+            option.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+            option.put(Option.OPTION_VALUE, Option.DefaultPreference.DEFAULT_STAT_SYNC_INTERVAL_MINUTES);
+            optionMgmtService.addOrUpdateOption(option);
+        } catch (final Exception e) {
+            LOGGER.log(Level.WARN, "Initializes stat sync interval option failed", e);
         }
     }
 

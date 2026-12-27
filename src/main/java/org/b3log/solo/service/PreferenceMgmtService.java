@@ -53,6 +53,12 @@ public class PreferenceMgmtService {
     private OptionQueryService optionQueryService;
 
     /**
+     * Cron management service.
+     */
+    @Inject
+    private CronMgmtService cronMgmtService;
+
+    /**
      * Option repository.
      */
     @Inject
@@ -209,6 +215,14 @@ public class PreferenceMgmtService {
             final String editorModeVal = preference.optString(Option.ID_C_EDITOR_MODE);
             emptyPreferenceOptSave(Option.ID_C_EDITOR_MODE, editorModeVal);
 
+            boolean statSyncIntervalChanged = false;
+            if (preference.has(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES)) {
+                final String statSyncIntervalVal = String.valueOf(ArticleStatService.normalizeSyncIntervalMinutes(
+                        preference.optString(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES)));
+                emptyPreferenceOptSave(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES, statSyncIntervalVal);
+                statSyncIntervalChanged = true;
+            }
+
             final String showCodeBlockLnVal = preference.optString(Option.ID_C_SHOW_CODE_BLOCK_LN);
             emptyPreferenceOptSave(Option.ID_C_SHOW_CODE_BLOCK_LN, showCodeBlockLnVal);
             final String footnotesVal = preference.optString(Option.ID_C_FOOTNOTES);
@@ -233,6 +247,14 @@ public class PreferenceMgmtService {
 
             Markdowns.clearCache();
             Statics.clear();
+
+            if (statSyncIntervalChanged) {
+                try {
+                    cronMgmtService.rescheduleStatSync();
+                } catch (final Exception e) {
+                    LOGGER.log(Level.WARN, "Reschedules article statistics sync failed", e);
+                }
+            }
         } catch (final Exception e) {
             if (transaction.isActive()) {
                 transaction.rollback();

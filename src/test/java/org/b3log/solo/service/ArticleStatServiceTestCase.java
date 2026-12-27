@@ -11,7 +11,11 @@
  */
 package org.b3log.solo.service;
 
+import org.b3log.latke.Keys;
+import org.b3log.latke.ioc.BeanManager;
 import org.b3log.solo.AbstractTestCase;
+import org.b3log.solo.model.Option;
+import org.json.JSONObject;
 import org.testng.Assert;
 import org.testng.annotations.Test;
 
@@ -50,6 +54,50 @@ public class ArticleStatServiceTestCase extends AbstractTestCase {
         Assert.assertEquals(ArticleStatService.mergeValue(3, 5, 5), new int[]{5, 5});
         // New local-only counter with ld246 placeholder 0 stays local-only
         Assert.assertEquals(ArticleStatService.mergeValue(2, 0, 0), new int[]{2, 0});
+    }
+
+    /**
+     * Tests the configurable ld246 statistics sync interval preference.
+     */
+    @Test
+    public void syncIntervalPreference() {
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes(null), 360);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes(""), 360);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("abc"), 360);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("-1"), 360);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("0"), 0);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("6"), 6);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("360"), 360);
+        Assert.assertEquals(ArticleStatService.normalizeSyncIntervalMinutes("99999"),
+                ArticleStatService.MAX_SYNC_INTERVAL_MINUTES);
+
+        // New installation creates the preference option with the default value
+        final JSONObject preference = getOptionQueryService().getPreference();
+        Assert.assertEquals(preference.optString(Option.ID_C_STAT_SYNC_INTERVAL_MINUTES), "360");
+
+        final ArticleStatService articleStatService = BeanManager.getInstance().getReference(ArticleStatService.class);
+        Assert.assertEquals(articleStatService.getSyncIntervalMinutes(), 360);
+        try {
+            saveSyncInterval(0);
+            Assert.assertEquals(articleStatService.getSyncIntervalMinutes(), 0);
+            saveSyncInterval(45);
+            Assert.assertEquals(articleStatService.getSyncIntervalMinutes(), 45);
+        } finally {
+            saveSyncInterval(360);
+        }
+        Assert.assertEquals(articleStatService.getSyncIntervalMinutes(), 360);
+    }
+
+    private void saveSyncInterval(final int minutes) {
+        try {
+            final JSONObject opt = new JSONObject();
+            opt.put(Keys.OBJECT_ID, Option.ID_C_STAT_SYNC_INTERVAL_MINUTES);
+            opt.put(Option.OPTION_CATEGORY, Option.CATEGORY_C_PREFERENCE);
+            opt.put(Option.OPTION_VALUE, String.valueOf(minutes));
+            getOptionMgmtService().addOrUpdateOption(opt);
+        } catch (final Exception e) {
+            throw new RuntimeException(e);
+        }
     }
 
     /**

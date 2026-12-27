@@ -65,6 +65,7 @@ public final class V463_464 {
             ArticleStatService.ensureColumns(conn);
         }
         articleStatService.initViewMergeCutoffIfAbsent();
+        articleStatService.ensureSyncIntervalOptionIfAbsent();
         articleCache.clear();
 
         JSONObject syncResult;

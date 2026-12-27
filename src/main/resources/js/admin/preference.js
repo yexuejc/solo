@@ -91,6 +91,7 @@ admin.preference = {
         }
         $('#feedOutputMode').val(preference.feedOutputMode)
         $('#feedOutputCnt').val(preference.feedOutputCnt)
+        $('#statSyncIntervalMinutes').val(undefined === preference.statSyncIntervalMinutes ? '360' : preference.statSyncIntervalMinutes)
         $('#faviconURL').val(preference.faviconURL)
 
         $('#loadMsg').text('')
@@ -135,6 +136,13 @@ admin.preference = {
         Label.externalRelevantArticlesDisplayCntLabel + '] ' +
         Label.nonNegativeIntegerOnlyLabel)
       $('#externalRelevantArticlesDisplayCount').focus()
+      return false
+    } else if (!/^\d+$/.test($('#statSyncIntervalMinutes').val()) ||
+      parseInt($('#statSyncIntervalMinutes').val(), 10) > 10080) {
+      $('#tipMsg').text('[' + Label.paramSettingsLabel + ' - ' +
+        Label.statSyncIntervalMinutesLabel + '] ' +
+        Label.statSyncIntervalInvalidLabel)
+      $('#statSyncIntervalMinutes').focus()
       return false
     }
     return true
@@ -189,6 +197,7 @@ admin.preference = {
         'hljsTheme': $('#hljsTheme').val(),
         'feedOutputMode': $('#feedOutputMode').val(),
         'feedOutputCnt': $('#feedOutputCnt').val(),
+        'statSyncIntervalMinutes': $('#statSyncIntervalMinutes').val(),
         'faviconURL': $('#faviconURL').val(),
         'syncGitHub': $('#syncGitHub').prop('checked'),
         'pullGitHub': $('#pullGitHub').prop('checked'),
